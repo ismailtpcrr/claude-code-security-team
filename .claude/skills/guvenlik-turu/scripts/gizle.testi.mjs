@@ -1,0 +1,150 @@
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { gizle } from './gizle.mjs';
+import { SIR_KALIPLARI } from '../../../hooks/guvenlik-koruma.mjs';
+
+const G = '[GİZLENDİ]';
+const BETIK = join(dirname(fileURLToPath(import.meta.url)), 'gizle.mjs');
+
+test('AWS anahtarı gizlenir', () => {
+  const r = gizle('anahtar: AKIA' + 'ABCDEFGH12345678' + ' son');
+  assert.deepEqual(r, { metin: `anahtar: ${G} son`, sayi: 1 });
+});
+
+test('özel anahtar bloğu tek gizleme olur', () => {
+  const blok = '-----BEGIN PRIVATE KEY-----\nMIIabc\ndef123\n-----END PRIVATE KEY-----';
+  const r = gizle(`önce\n${blok}\nsonra`);
+  assert.deepEqual(r, { metin: `önce\n${G}\nsonra`, sayi: 1 });
+});
+
+test('END olmayan özel anahtar metin sonuna kadar gizlenir', () => {
+  const r = gizle('a\n-----BEGIN RSA PRIVATE KEY-----\nabc\ndef');
+  assert.deepEqual(r, { metin: `a\n${G}`, sayi: 1 });
+});
+
+test('sk_live anahtarı', () => {
+  const r = gizle('k=sk_live_' + 'a'.repeat(24));
+  assert.deepEqual(r, { metin: `k=${G}`, sayi: 1 });
+});
+
+test('JWT', () => {
+  const jwt = 'eyJ' + 'a'.repeat(40) + '.eyJ' + 'b'.repeat(40) + '.' + 'c'.repeat(30);
+  assert.ok(jwt.length >= 100);
+  const r = gizle(`token ${jwt}`);
+  assert.deepEqual(r, { metin: `token ${G}`, sayi: 1 });
+});
+
+test('bağlantı dizesinde yalnız parola gizlenir', () => {
+  const r = gizle('postgresql://kullanici:SIFRE123@db.ornek.com:5432/x');
+  assert.deepEqual(r, { metin: `postgresql://kullanici:${G}@db.ornek.com:5432/x`, sayi: 1 });
+});
+
+test('sırsız metin değişmez', () => {
+  const m = 'Bulgu: src/a.ts:12 içinde sorun';
+  assert.deepEqual(gizle(m), { metin: m, sayi: 0 });
+});
+
+test('dosya.ts:12 konum metni bozulmaz', () => {
+  const r = gizle('dosya.ts:12 ve https://ornek.com/yol:80');
+  assert.equal(r.metin, 'dosya.ts:12 ve https://ornek.com/yol:80');
+  assert.equal(r.sayi, 0);
+});
+
+test('birden çok sır hepsi gizlenir', () => {
+  const m = 'a AKIA' + 'ABCDEFGH12345678' + ' b sk_live_' + 'x'.repeat(24)
+    + ' c postgres://u:PAROLA@h/db d AKIA' + 'ZZZZZZZZZZZZZZZZ';
+  const r = gizle(m);
+  assert.equal(r.sayi, 4);
+  assert.equal(r.metin, `a ${G} b ${G} c postgres://u:${G}@h/db d ${G}`);
+});
+
+test('CLI dosyayı yerinde günceller', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gizle-'));
+  const dosya = join(dir, 'rapor.txt');
+  writeFileSync(dosya, 'x AKIA' + 'ABCDEFGH12345678' + ' y');
+  const p = spawnSync('node', [BETIK, dosya], { encoding: 'utf8' });
+  assert.equal(p.status, 0);
+  assert.equal(p.stdout.trim(), '1');
+  assert.equal(readFileSync(dosya, 'utf8'), `x ${G} y`);
+});
+
+test('CLI olmayan dosyada exit 1', () => {
+  const p = spawnSync('node', [BETIK, join(tmpdir(), 'yok-dosya-xyz.txt')], { encoding: 'utf8' });
+  assert.equal(p.status, 1);
+  assert.ok(p.stderr.length > 0);
+});
+
+test('CLI argümansız exit 1', () => {
+  const p = spawnSync('node', [BETIK], { encoding: 'utf8' });
+  assert.equal(p.status, 1);
+});
+
+test('CLI symlink üzerinden çağrılınca da gizler', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gizle-'));
+  const baglanti = join(dir, 'gizle-link.mjs');
+  symlinkSync(BETIK, baglanti);
+  const dosya = join(dir, 'r.txt');
+  writeFileSync(dosya, 'x AKIA' + 'ABCDEFGH12345678' + ' y');
+  const p = spawnSync('node', [baglanti, dosya], { encoding: 'utf8' });
+  assert.equal(p.status, 0);
+  assert.equal(p.stdout.trim(), '1');
+  assert.equal(readFileSync(dosya, 'utf8'), `x ${G} y`);
+});
+
+test('boş kullanıcılı bağlantı parolası gizlenir', () => {
+  assert.deepEqual(gizle('redis://:pw123@h:6379'), { metin: `redis://:${G}@h:6379`, sayi: 1 });
+});
+
+test('parolada @ olsa da son @ e kadar gizlenir', () => {
+  assert.deepEqual(gizle('pg://u:pa@ss@h/db'), { metin: `pg://u:${G}@h/db`, sayi: 1 });
+});
+
+test('parolada / olsa da gizlenir', () => {
+  assert.deepEqual(gizle('pg://u:pa/ss@h/db'), { metin: `pg://u:${G}@h/db`, sayi: 1 });
+});
+
+test('bilinen yanlış pozitif: https://host:8080/a@b (güvenli yön), @ sonrası kalır', () => {
+  assert.deepEqual(gizle('https://host:8080/a@b'), { metin: `https://host:${G}@b`, sayi: 1 });
+});
+
+test('SIR_KALIPLARI içindeki her kalıp sahte örnekle gizlenir', () => {
+  const ornekler = [
+    'AKIA' + 'ABCDEFGH12345678',
+    '-----BEGIN PRIVATE KEY-----',
+    'sk_live_' + 'q'.repeat(24),
+    'eyJ' + 'a'.repeat(12) + '.eyJ' + 'b'.repeat(12) + '.' + 'c'.repeat(12),
+    'ghp_' + 'A1'.repeat(18),
+    'AIza' + 'Zz9_-'.repeat(7),
+    'xoxb-' + '1234567890',
+    'postgresql://kullanici:SIFRE123@host',
+    'sb_secret_' + 'Ab1_'.repeat(8),
+  ];
+  assert.equal(SIR_KALIPLARI.length, ornekler.length, 'yeni kalıp için örnek ekle');
+  SIR_KALIPLARI.forEach((k, i) => {
+    assert.ok(k.test(ornekler[i]), `örnek ${i} kalıba uymuyor`);
+    const r = gizle(`a ${ornekler[i]} b`);
+    assert.equal(r.sayi, 1, `kalıp ${i}`);
+    assert.equal(r.metin.includes(ornekler[i].slice(-8)), false, `kalıp ${i} sızdı`);
+  });
+});
+
+test('idempotent: ikinci çalıştırmada sayi 0', () => {
+  const ilk = gizle('postgresql://u:SIFRE@h/db AKIA' + 'ABCDEFGH12345678');
+  assert.equal(ilk.sayi, 2);
+  assert.deepEqual(gizle(ilk.metin), { metin: ilk.metin, sayi: 0 });
+});
+
+test('CLI yazma hatasında kısa mesaj ve exit 1', { skip: process.getuid?.() === 0 }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gizle-'));
+  const dosya = join(dir, 'ro.txt');
+  writeFileSync(dosya, 'x AKIA' + 'ABCDEFGH12345678');
+  chmodSync(dosya, 0o444);
+  const p = spawnSync('node', [BETIK, dosya], { encoding: 'utf8' });
+  assert.equal(p.status, 1);
+  assert.ok(p.stderr.length > 0 && !p.stderr.includes('    at '));
+});
