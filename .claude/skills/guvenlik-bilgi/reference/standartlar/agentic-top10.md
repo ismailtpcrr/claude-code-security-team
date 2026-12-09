@@ -5,7 +5,7 @@
 - Lisans: CC-BY-SA-4.0 (genai.owasp.org alt bilgisi: "Unless otherwise specified, all content on the site is Creative Commons Attribution-ShareAlike v4.0"); ayrı bir LICENSE dosyası doğrulanamadı
 - İndirme tarihi: 2026-12-05
 - Sayım: 10 madde
-- Biçim: kimlik, resmî ad, 1–2 cümle resmî açıklama (ilk cümleler, İngilizce). Yalnız etiket olarak kullanılır; kontrol maddeleri ASVS/AISVS/MASVS dosyalarındadır.
+- Biçim: kimlik, resmî ad, 1–2 cümle resmî açıklama (ilk cümleler, İngilizce). Yalnız etiket olarak kullanılır (bulgunun `Kaynak` alanındaki kimlik); kontrol `konular.md` ve ek paketlerle yapılır.
 
 ## Maddeler
 

@@ -1,12 +1,12 @@
 # Konu listesi (inceleyicinin son kontrolü) ve ek paketler
 
-- Kaynaklar: OWASP Top 10:2025 (`standartlar/top10-2025.md`), CWE Top 25:2025 (`standartlar/cwe-top25-2025.md`), Anthropic claude-code-security-review istem kategorileri (MIT; https://github.com/anthropics/claude-code-security-review). Dokuz başlıkta gruplama bizim kararımız (kaynaksız); araştırma raporunun önerdiği taban listeyle örtüşür (`.claude/guvenlik/kaynak/2026-12-09/`).
+- Kaynaklar: OWASP Top 10:2025 (`standartlar/top10-2025.md`), CWE Top 25:2025 (`standartlar/cwe-top25-2025.md`), Anthropic claude-code-security-review istem kategorileri (MIT; https://github.com/anthropics/claude-code-security-review). Dokuz başlıkta gruplama bizim kararımız (kaynaksız).
 - Neden sonda: baştan verilen çerçeve modelin dikkatini daraltabiliyor (ölçüm: arXiv 2603.18740, ön baskı); kısa liste atlanan konuyu görünür kılıyor (arXiv 2401.16310, ön baskı; uygulayıcı deneyimi). Listenin sonda kullanımının etkisi ölçülmedi.
 
 ## Kullanım
 
 1. Önce serbest izle: parçadaki her giriş noktasından girdiyi tehlikeli noktaya kadar izle. Bu aşamada liste aramayı sınırlamaz.
-2. Sonra kontrol: aşağıdaki 9 konu ve sana verilen ek paketlerin her biri için ya aday yaz ya da `YOK — <tek satır neden>` de. Atlama yok.
+2. Sonra kontrol: aşağıdaki 9 konu ve sana verilen ek paketlerin her biri için ya aday yaz, ya `YOK — <tek satır neden>` de, ya da kodda göremiyorsan `doğrulanamadı — <neden>` yaz. Atlama yok.
 3. Listede olmayan bir açık gördüysen `Liste dışı` başlığına yaz.
 4. Aday alanı `Kaynak (konu + kimlikler)`: konu numarası + ilgili kimlikler (ör. `Konu 1 · A01 · CWE-639 · API1:2023`).
 

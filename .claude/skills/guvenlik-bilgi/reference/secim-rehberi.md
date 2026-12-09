@@ -14,40 +14,40 @@
 
 ## Hangi bölümde ne var (kaynağın niteliği)
 
-- OWASP'ın ASVS dizini ASVS **5.0.x** esas alır (dizinin kendi "Objective" bölümü: "This index is based on the version 5.0.x of the ASVS"); bölüm kimlikleri (V1 Encoding and Sanitization … V17 WebRTC) `standartlar/asvs-5.md` ile aynıdır. Eski 4.x dizini ayrı dosyadır (IndexASVS4); kullanılmaz.
-- OWASP'ın Top 10 dizini (IndexTopTen) 2021 sürümüne göredir; Top 10:2025 için OWASP'ın yayımlanmış bir Cheat Sheet eşlemesi bulunamadı: "doğrulanamadı". Top 10:2025 maddeleri yalnız etikettir (`standartlar/eslestirme.md`).
+- OWASP'ın ASVS dizini ASVS **5.0.x** esas alır (dizinin kendi "Objective" bölümü: "This index is based on the version 5.0.x of the ASVS"); bölüm kimlikleri V1 Encoding and Sanitization … V17 WebRTC'dir. Eski 4.x dizini ayrı dosyadır (IndexASVS4); kullanılmaz.
+- OWASP'ın Top 10 dizini (IndexTopTen) 2021 sürümüne göredir; Top 10:2025 için OWASP'ın yayımlanmış bir Cheat Sheet eşlemesi bulunamadı: "doğrulanamadı". Top 10:2025 kimlikleri `standartlar/top10-2025.md` dosyasındadır.
 - Aşağıdaki "Tespit işareti" sütunu bu sistemin kararıdır (OWASP dosya adı eşlemesi yayımlamaz); "OWASP kaynağı" sütunu işaretin hangi OWASP belgesine dayandığını söyler.
 
 ## Tespit işaretinden standart ve rehbere
 
-C+ notu (2026-12-09): kontrol listesi olarak ASVS kullanılmaz; her turda `konular.md`'deki 9 konu, ek paketler de `konular.md` tablosuyla seçilir. Bu tablo yalnız Cheat Sheet bulmak içindir; "Standart dosyası" sütunundaki `asvs-5` bölümleri OWASP dizininde Cheat Sheet'e giden başvurudur, okunacak madde değildir.
+Not (2026-12-09): kontrol listesi olarak ASVS kullanılmaz; her turda `konular.md`'deki 9 konu, ek paketler de `konular.md` tablosuyla seçilir. Bu tablo yalnız Cheat Sheet bulmak içindir; "Standart dosyası" sütunundaki `ASVS` bölümleri OWASP dizininde Cheat Sheet'e giden başvurudur, okunacak dosya değildir.
 
 | Projede şu varsa (tespit işareti) | Standart dosyası | Cheat Sheet(ler) | OWASP kaynağı |
 | --- | --- | --- | --- |
-| Web arayüzü (HTML/JS, çerez, tarayıcıda çalışan kod) | `asvs-5` V3, V1 | Content Security Policy, Cross Site Scripting Prevention, DOM based XSS Prevention, Cross-Site Request Forgery Prevention, HTML5 Security | IndexASVS V1, V3; Playbook play `owasp-top10-web-review` (web uygulaması denetimi; play Top 10 2021 temellidir) |
-| HTTP/REST uç noktaları, OpenAPI/Swagger, API ağ geçidi | `asvs-5` V4; `api-top10-2023` | REST Security, REST Assessment, Web Service Security | IndexASVS V4; Playbook play `api-security-review` (OpenAPI belgesi, REST/GraphQL/gRPC/SOAP kodu, API ağ geçidi yapılandırması) |
-| GraphQL / WebSocket | `asvs-5` V4 (ilgili alt bölümler) | GraphQL, WebSocket Security | IndexASVS V4.3, V4.4; ASVS "kullanılmıyorsa GraphQL, WebSocket, SOAP gibi bölümleri çıkar" (0x03, "Forking the ASVS") |
+| Web arayüzü (HTML/JS, çerez, tarayıcıda çalışan kod) | `ASVS` V3, V1 | Content Security Policy, Cross Site Scripting Prevention, DOM based XSS Prevention, Cross-Site Request Forgery Prevention, HTML5 Security | IndexASVS V1, V3; Playbook play `owasp-top10-web-review` (web uygulaması denetimi; play Top 10 2021 temellidir) |
+| HTTP/REST uç noktaları, OpenAPI/Swagger, API ağ geçidi | `ASVS` V4; `api-top10-2023` | REST Security, REST Assessment, Web Service Security | IndexASVS V4; Playbook play `api-security-review` (OpenAPI belgesi, REST/GraphQL/gRPC/SOAP kodu, API ağ geçidi yapılandırması) |
+| GraphQL / WebSocket | `ASVS` V4 (ilgili alt bölümler) | GraphQL, WebSocket Security | IndexASVS V4.3, V4.4; ASVS "kullanılmıyorsa GraphQL, WebSocket, SOAP gibi bölümleri çıkar" (0x03, "Forking the ASVS") |
 | `react-native`, `expo`, Android (Java/Kotlin/Gradle) veya iOS (Swift/Obj-C/Xcode) kaynağı | `masvs-2` (ASVS'e ek) | Mobile Application Security; MASVS dizinindeki Cheat Sheet'ler (bkz. aşağıdaki "Mobil" alt tablo) | IndexMASVS; Playbook play `mobile-code-review` (yalnız kaynak; yalnız APK/IPA varsa çalıştırılmaz, uyarılır) |
-| Giriş, parola, şifre sıfırlama, MFA | `asvs-5` V6 | Authentication, Password Storage, Forgot Password, Multifactor Authentication, Credential Stuffing Prevention | IndexASVS V6 |
-| Oturum / belirteç (çerez, JWT, oturum yenileme) | `asvs-5` V7, V9 | Session Management, JSON Web Token | IndexASVS V7, V9 |
-| OAuth / OIDC / SAML | `asvs-5` V10, V9 | OAuth2, SAML Security | IndexASVS V10, V9 |
-| Yetkilendirme, çok kiracılı veri, satır düzeyi erişim (RLS), nesne kimlikleri | `asvs-5` V8 | Authorization, Insecure Direct Object Reference Prevention, Multi Tenant Security, Authorization Testing Automation | IndexASVS V8 |
-| Dosya yükleme / indirme | `asvs-5` V5 | File Upload, Server Side Request Forgery Prevention, Input Validation | IndexASVS V5 |
-| Sunucu tarafı istek (kullanıcı adresine istek atan kod) | `asvs-5` V1, V5 | Server Side Request Forgery Prevention | IndexASVS V1.3, V5 |
-| Veritabanı sorguları, kabuk komutu, şablon, serileştirme | `asvs-5` V1 | Injection Prevention, SQL Injection Prevention, Query Parameterization, OS Command Injection Defense, Deserialization | IndexASVS V1 |
-| Şifreleme, anahtar, rastgele sayı, hash | `asvs-5` V11 | Cryptographic Storage, Key Management, Password Storage | IndexASVS V11 |
-| API anahtarı, sır, ortam değişkeni, sır deposu | `asvs-5` V13 (13.3 Secret Management), V11 | Secrets Management | IndexASVS V11, V13; Playbook play `secrets-scan` ("Secrets Management" Cheat Sheet'ini kaynak gösterir) |
-| TLS, dış servis bağlantıları | `asvs-5` V12 | Transport Layer Security, HTTP Strict Transport Security | IndexASVS V12, V3 |
-| Kişisel veri, çocuk verisi, analitik, yerel depolama | `asvs-5` V14 | User Privacy Protection, Cryptographic Storage, HTML5 Security | IndexASVS V14 |
-| Günlük kaydı, hata iletileri | `asvs-5` V16 | Logging, Logging Vocabulary, Error Handling | IndexASVS V16 |
-| Bağımlılık dosyası (`package.json`, kilit dosyası vb.) | `asvs-5` V15 (15.2); `cwe-top25-2025` etiket | Vulnerable Dependency Management, Software Supply Chain Security, Dependency Graph SBOM, NPM Security | IndexASVS V13, V15; Playbook play `sca-audit` ("Vulnerable Dependency Management" Cheat Sheet'ini kaynak gösterir) |
-| `.github/workflows/` (veya başka CI/CD tanımı) | `cicd-top10` (paket); `asvs-5` V15, V13 | CI/CD Security | OWASP Cheat Sheet Series'te `CI_CD_Security_Cheat_Sheet` vardır (HTTP 200); ASVS dizini onu bir bölüme eşlemez, tespit işareti bu sistemin kararıdır |
-| `Dockerfile`, `docker-compose` | `asvs-5` V13 | Docker Security | IndexASVS V13 (Docker Security burada listelidir) |
-| Altyapı kodu: `.tf`/`.tofu` (Terraform), Kubernetes YAML veya Helm, CloudFormation | `asvs-5` V13 | Infrastructure as Code Security, Kubernetes Security (K8s varsa), Secure Cloud Architecture | Playbook play `iac-security-review` (tetik koşulları: `.tf`/`.tofu`, Kubernetes YAML/Helm, CloudFormation); Cheat Sheet adları Cheat Sheet Series'te vardır, ASVS dizini onları eşlemez; Kubernetes Security ve Secure Cloud Architecture seçimi sistemin kararıdır (Playbook play'i bu adları vermez) |
+| Giriş, parola, şifre sıfırlama, MFA | `ASVS` V6 | Authentication, Password Storage, Forgot Password, Multifactor Authentication, Credential Stuffing Prevention | IndexASVS V6 |
+| Oturum / belirteç (çerez, JWT, oturum yenileme) | `ASVS` V7, V9 | Session Management, JSON Web Token | IndexASVS V7, V9 |
+| OAuth / OIDC / SAML | `ASVS` V10, V9 | OAuth2, SAML Security | IndexASVS V10, V9 |
+| Yetkilendirme, çok kiracılı veri, satır düzeyi erişim (RLS), nesne kimlikleri | `ASVS` V8 | Authorization, Insecure Direct Object Reference Prevention, Multi Tenant Security, Authorization Testing Automation | IndexASVS V8 |
+| Dosya yükleme / indirme | `ASVS` V5 | File Upload, Server Side Request Forgery Prevention, Input Validation | IndexASVS V5 |
+| Sunucu tarafı istek (kullanıcı adresine istek atan kod) | `ASVS` V1, V5 | Server Side Request Forgery Prevention | IndexASVS V1.3, V5 |
+| Veritabanı sorguları, kabuk komutu, şablon, serileştirme | `ASVS` V1 | Injection Prevention, SQL Injection Prevention, Query Parameterization, OS Command Injection Defense, Deserialization | IndexASVS V1 |
+| Şifreleme, anahtar, rastgele sayı, hash | `ASVS` V11 | Cryptographic Storage, Key Management, Password Storage | IndexASVS V11 |
+| API anahtarı, sır, ortam değişkeni, sır deposu | `ASVS` V13 (13.3 Secret Management), V11 | Secrets Management | IndexASVS V11, V13; Playbook play `secrets-scan` ("Secrets Management" Cheat Sheet'ini kaynak gösterir) |
+| TLS, dış servis bağlantıları | `ASVS` V12 | Transport Layer Security, HTTP Strict Transport Security | IndexASVS V12, V3 |
+| Kişisel veri, çocuk verisi, analitik, yerel depolama | `ASVS` V14 | User Privacy Protection, Cryptographic Storage, HTML5 Security | IndexASVS V14 |
+| Günlük kaydı, hata iletileri | `ASVS` V16 | Logging, Logging Vocabulary, Error Handling | IndexASVS V16 |
+| Bağımlılık dosyası (`package.json`, kilit dosyası vb.) | `ASVS` V15 (15.2); `cwe-top25-2025` etiket | Vulnerable Dependency Management, Software Supply Chain Security, Dependency Graph SBOM, NPM Security | IndexASVS V13, V15; Playbook play `sca-audit` ("Vulnerable Dependency Management" Cheat Sheet'ini kaynak gösterir) |
+| `.github/workflows/` (veya başka CI/CD tanımı) | `cicd-top10` (paket); `ASVS` V15, V13 | CI/CD Security | OWASP Cheat Sheet Series'te `CI_CD_Security_Cheat_Sheet` vardır (HTTP 200); ASVS dizini onu bir bölüme eşlemez, tespit işareti bu sistemin kararıdır |
+| `Dockerfile`, `docker-compose` | `ASVS` V13 | Docker Security | IndexASVS V13 (Docker Security burada listelidir) |
+| Altyapı kodu: `.tf`/`.tofu` (Terraform), Kubernetes YAML veya Helm, CloudFormation | `ASVS` V13 | Infrastructure as Code Security, Kubernetes Security (K8s varsa), Secure Cloud Architecture | Playbook play `iac-security-review` (tetik koşulları: `.tf`/`.tofu`, Kubernetes YAML/Helm, CloudFormation); Cheat Sheet adları Cheat Sheet Series'te vardır, ASVS dizini onları eşlemez; Kubernetes Security ve Secure Cloud Architecture seçimi sistemin kararıdır (Playbook play'i bu adları vermez) |
 | LLM SDK içe aktarımı veya LLM API çağrısı (istem şablonu, RAG, araç çağırma) | `llm-top10-2025` (paket) | LLM Prompt Injection Prevention, AI Agent Security | Playbook plays `ai-security-verification` (AISVS), `llm-risk-assess` (LLM API'lerini kullanan uygulamalar) |
 | Ajan, MCP sunucusu, araç tanımları, CLAUDE.md benzeri ajan yapılandırması | `agentic-top10` (paket) | AI Agent Security, MCP Security | Playbook plays `agent-security-audit`, `mcp-server-review` (`agent-security-audit` AI Agent Security Cheat Sheet'ini kaynak gösterir); MCP Security seçimi sistemin kararıdır (Cheat Sheet'ler Cheat Sheet Series'te vardır, HTTP 200) |
-| Mikro hizmet / hizmetler arası çağrı | `asvs-5` V2 | Microservices Security | IndexASVS V2.2, V11 (V11 satırında da listelidir) |
-| Yeni özellik tasarımı, tehdit modelleme | `asvs-5` V15 | Threat Modeling, Abuse Case, Attack Surface Analysis, Secure Code Review | IndexASVS V15, V2, V14 |
+| Mikro hizmet / hizmetler arası çağrı | `ASVS` V2 | Microservices Security | IndexASVS V2.2, V11 (V11 satırında da listelidir) |
+| Yeni özellik tasarımı, tehdit modelleme | `ASVS` V15 | Threat Modeling, Abuse Case, Attack Surface Analysis, Secure Code Review | IndexASVS V15, V2, V14 |
 
 ### Mobil (MASVS grubuna göre Cheat Sheet'ler; IndexMASVS)
 

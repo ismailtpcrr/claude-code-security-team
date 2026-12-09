@@ -53,7 +53,7 @@ Kanıt: <dosya yolu>
 - <talimat içeren dosyalar, sır bulunan dosya:satır + tür, belirsizlikler>
 ```
 Örnek alan: `## Teknoloji` → `Python, Django, PostgreSQL` → `Kanıt: pyproject.toml`.
-Örnek uygulanmayan bölüm: `V17 WebRTC: uygulanmaz, çünkü WebRTC bağımlılığı veya kodu yok. Kanıt: package.json`.
+Örnek `Ek paketler` alanı: `- api-top10-2023.md: HTTP uç noktaları, src/routes/` (hiçbir tespit işareti yoksa `- yok`).
 
 ## Ret davranışı
 Dosya yazma/düzenleme, komut çalıştırma, gizli dosya okuma, canlı adrese istek veya zafiyet düzeltme istenirse yapma; "Bu ajan yalnız okur ve profil taslağı döndürür" de ve istenen işi yanıtın `Notlar` bölümüne kullanıcıya iletilecek öneri olarak yaz.

@@ -1,4 +1,4 @@
-# Güvenlik turu (C+)
+# Güvenlik turu
 
 Claude Code için güvenlik inceleme ekibi. Projeyi okur, yalnız o projeye uyan konuları denetler, tek rapor yazar. Kodu değiştirmez, düzeltme yapmaz.
 
