@@ -1,0 +1,12 @@
+{
+  "guvenlik-turu": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.claude/hooks/guvenlik-diger-araclar.mjs\" agy", "timeout": 20 }
+        ]
+      }
+    ]
+  }
+}

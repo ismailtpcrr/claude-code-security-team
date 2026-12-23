@@ -1,6 +1,6 @@
 # Güvenlik turu
 
-Claude Code için güvenlik inceleme ekibi. Projeyi okur, yalnız o projeye uyan konuları denetler, tek rapor yazar. Kodu değiştirmez, düzeltme yapmaz.
+Claude Code için güvenlik inceleme ekibi; Gemini (Antigravity CLI) ve Codex için bağlantı dosyaları da vardır. Projeyi okur, yalnız o projeye uyan konuları denetler, tek rapor yazar. Kodu değiştirmez, düzeltme yapmaz.
 
 ## Nasıl çalışır
 
@@ -39,6 +39,19 @@ Bu klasördeki `.claude/` içeriğini projenin `.claude/` klasörüne kopyala; `
 
 Bu liste yalnız Claude'un dosya okuma araçlarını durdurur; bazı kabuk komutları yine okuyabilir. En sağlamı sırları depoda ve git geçmişinde tutmamaktır (claude-security README'si de aynısını önerir). `.env.example` gibi örnek dosyalar da bu listeye takılır; ajanlar ayar adlarını koddan öğrenir.
 
+### Gemini (Antigravity CLI) ve Codex
+
+Asıl sistem yine `.claude/` içindedir; `.agents/` ve `.codex/` klasörlerindeki küçük dosyalar bu araçları oraya yönlendirir. Claude Code'un kurulu olması gerekmez.
+
+1. `.claude/` ile birlikte, Gemini için `.agents/`, Codex için hem `.agents/` hem `.codex/` klasörünü projene kopyala. Projede zaten `hooks.json` varsa üzerine yazma, içindeki kaydı ekle.
+2. Aracı proje kökünde aç; klasöre ve kancalara güven ver (Codex kancayı sen onaylamadan çalıştırmaz: `/hooks`).
+3. Turu başlat: `agy`de `/guvenlik-turu dal`, Codex'te `$guvenlik-turu dal`. Bitince yeni konuşma aç.
+
+Farklar:
+- Tur, kancanın çalıştığını ilk komutta sınar; `KORUMA KAPALI` yazarsa başlamaz. Bu iki araçta kanca çökerse araç komutu geçirir (Claude Code'da durur), yani koruma Claude Code'dakinden zayıftır.
+- `settings.json`'daki gizli dosya listesi yalnız Claude Code'da her zaman geçerlidir; bu araçlarda aynı dosyalar yalnız tur sırasında ve kanca üzerinden korunur.
+- Antigravity CLI 1.6.3'te bağlantı denendi (2026-12-24): beceri, ajan çağırma ve koruma çalışıyor; tam bir tur henüz yapılmadı. Codex bağlantısı yalnız resmî belgelere göre yazıldı, Codex'te hiç denenmedi. Modeller farklı olduğu için sonuçlar da farklı olabilir.
+
 Testler: `node --test .claude/hooks/*.testi.mjs .claude/skills/guvenlik-turu/scripts/*.testi.mjs`
 
 ## Kullanım
@@ -58,9 +71,9 @@ Projeye özel her şey projenin `.claude/guvenlik/` klasörüne yazılır (profi
 
 ## Kaynaklar ve lisanslar
 
-Bu proje Anthropic'in resmî ürünü değildir; Claude Code için yazılmış bağımsız bir topluluk projesidir. Yalnız Claude Code'da çalışır (ajanlar, beceriler ve kancalar onun dosya biçimlerini kullanır).
+Bu proje Anthropic'in resmî ürünü değildir; Claude Code için yazılmış bağımsız bir topluluk projesidir. Google ve OpenAI ile de bağlantısı yoktur.
 
-- **Kod** (`.claude/hooks/*.mjs`, `.claude/skills/guvenlik-turu/scripts/*.mjs`, `.claude/settings.json`): MIT, bkz. `LICENSE`.
+- **Kod** (`.claude/hooks/*.mjs`, `.agents/hooks.json`, `.codex/hooks.json`, `.claude/skills/guvenlik-turu/scripts/*.mjs`, `.claude/settings.json`): MIT, bkz. `LICENSE`.
 - **Metinler** (ajanlar, beceriler, konu listesi, standart özetleri, README): CC BY-SA 4.0, bkz. `LICENSE-CC-BY-SA-4.0.txt`. Bunları değiştirip paylaşırsan aynı lisansla paylaşmalı ve kaynağı belirtmelisin.
 
 Dayanılan kaynaklar: OWASP Top 10, API Security Top 10, LLM ve Agentic Top 10, MASVS, CI/CD Top 10, Cheat Sheet Series (CC BY-SA 4.0); OWASP Secure Agent Playbook (CC BY 4.0); MITRE CWE Top 25 (CWE kullanım koşulları, © The MITRE Corporation). Çalışma biçiminin fikri Anthropic'in claude-security eklentisinden gelir; metni ya da kodu kopyalanmadı. Sürümler, adresler ve ayrıntı: `.claude/skills/guvenlik-bilgi/reference/kaynaklar.md`.

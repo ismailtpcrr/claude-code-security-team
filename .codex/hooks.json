@@ -1,0 +1,13 @@
+{
+  "description": "Güvenlik turu koruması: yalnız tur sırasında devreye girer.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "node \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.claude/hooks/guvenlik-diger-araclar.mjs\" codex", "timeout": 20 }
+        ]
+      }
+    ]
+  }
+}

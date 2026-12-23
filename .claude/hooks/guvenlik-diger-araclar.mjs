@@ -1,0 +1,149 @@
+// Diğer araçlar için tur kapısı: Antigravity CLI (`agy`, Gemini) ve Codex'in PreToolUse girdisini guvenlik-tur-kapisi.mjs'in
+// anladığı biçime çevirir ve aynı kuralları uygular. Kural burada yeniden yazılmaz, yalnız araç adları çevrilir.
+//   node .claude/hooks/guvenlik-diger-araclar.mjs agy|codex   (kanca; .agents/hooks.json ve .codex/hooks.json çağırır)
+//   node .claude/hooks/guvenlik-diger-araclar.mjs basla       (turun ilk komutu; koruma açıldı mı, onu söyler)
+// Claude Code'da kapı beceriyle açılır; bu araçlarda beceriye bağlı kanca yok, kanca hep çalışır. Bu yüzden kapı `basla` (ya da bir tur
+// betiği) görülünce o oturum için açılır: `.claude/guvenlik/etkin/<oturum özeti>`. Alt ajanlar aynı oturum kimliğini taşır. Yeni
+// oturumda kapı kapalıdır. (bizim kararımız, kaynaksız)
+// İki araç da kancanın KENDİSİ çökerse komutu geçirir (resmî belgeleri: antigravity.google/docs/hooks "fail open";
+// learn.chatgpt.com/docs/hooks). Bu yüzden her hata burada yakalanıp "engelle"ye çevrilir ve `basla` kancanın çalıştığını sınar.
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ETKIN = '.claude/guvenlik/etkin';
+const BASLA = 'node .claude/hooks/guvenlik-diger-araclar.mjs basla';
+const TAZE_MS = 60_000;
+const OKUMA_NOTU = ' Dosya okumak için: `cat`, `nl -ba`, `head -n N`, `tail -n N`, `wc -l`, `sed -n \'1,200p\'` (yalnız proje içindeki, gizli olmayan dosya) ve `ls`; aramak için `git grep -l` sonra `git grep -n <kalıp> -- <dosya>`.';
+// Adı bunlardan birini taşıyan başka araç (MCP, tarayıcı, zamanlayıcı, yeni ajan tanımı) turda kapalıdır.
+const YAZABILEN = /mcp|write|edit|replace|create|delete|define_subagent|schedule|generate|browser|execute|patch|notebook/i;
+const ZARARSIZ = new Set(['write_todos', 'write_stdin']);
+
+const metin = (x) => (typeof x === 'string' ? x : '');
+
+// Aracın girdisi → { oturum, cwd, cagrilar: [{ tool_name, tool_input }] }; tanınmayan araç adıyla kalır.
+export function cevir(arac, g) {
+  if (arac === 'agy') {
+    const ad = metin(g?.toolCall?.name);
+    const a = g?.toolCall?.args ?? {};
+    const tek = (tool_name, tool_input) => [{ tool_name, tool_input }];
+    let cagrilar = tek(ad, a);
+    if (ad === 'run_command') cagrilar = tek('Bash', { command: a.CommandLine });
+    else if (ad === 'write_file') cagrilar = tek('Write', { file_path: a.Path });
+    else if (ad === 'edit_file') cagrilar = tek('Edit', { file_path: a.Path });
+    else if (ad === 'read_file') cagrilar = tek('Read', { file_path: a.Path });
+    else if (ad === 'invoke_subagent') {
+      // Belge `Subagents` listesi der; agy 1.6.3 tek ajanı düz alanlarla gönderdi (2026-12-24 denemesi). İkisi birden gelirse hepsi denetlenir.
+      const liste = Array.isArray(a.Subagents) ? [...a.Subagents] : [];
+      if (!liste.length || 'TypeName' in a || 'Workspace' in a) liste.push(a);
+      cagrilar = liste.map((s) => ({ tool_name: 'Agent', tool_input: { subagent_type: ['', 'inherit'].includes(metin(s?.Workspace)) ? s?.TypeName : null } }));
+    }
+    return { oturum: metin(g?.rootConversationId) || metin(g?.conversationId), cwd: metin(a.Cwd) || metin(g?.cwd), cagrilar };
+  }
+  const ad = metin(g?.tool_name);
+  const a = g?.tool_input ?? {};
+  let cagrilar = [{ tool_name: ad, tool_input: a }];
+  if (ad === 'apply_patch') {
+    const yollar = [...metin(a.command).matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1]);
+    cagrilar = (yollar.length ? yollar : [null]).map((y) => ({ tool_name: 'Write', tool_input: { file_path: y } }));
+  } else if (/(^|[._])spawn_agent$/.test(ad)) cagrilar = [{ tool_name: 'Agent', tool_input: { subagent_type: a.agent_type } }];
+  return { oturum: metin(g?.session_id), cwd: metin(a.workdir) || metin(a.cwd) || metin(g?.cwd), cagrilar };
+}
+
+// Bu araçlarda ayrı Read/Grep aracı olmayabilir: dosya kabukla okunur. Yalnız tek, salt okur komut ve proje içindeki dosya.
+export function okumaIzinliMi(komut, kok, { sozcukler, GIZLI_AD }) {
+  const t = sozcukler(komut);
+  if (!t) return false;
+  const [ad, ...arg] = t;
+  const icerde = (yol, dosya) => {
+    try {
+      const gercek = realpathSync(resolve(kok, yol));
+      const rel = relative(realpathSync(kok), gercek);
+      if (rel.startsWith('..') || isAbsolute(rel)) return false;
+      if ([yol, gercek].some((y) => GIZLI_AD.test(y.split('/').pop()))) return false;
+      return !dosya || statSync(gercek).isFile();
+    } catch { return false; }
+  };
+  const dosyalar = (l) => l.length > 0 && l.every((y) => !y.startsWith('-') && icerde(y, true));
+  if (ad === 'ls') return arg.every((x) => (x.startsWith('-') ? /^-[alhR1]+$/.test(x) : icerde(x, false)));
+  if (ad === 'sed') return arg[0] === '-n' && /^\d+(,(\d+|\$))?p$/.test(arg[1] ?? '') && dosyalar(arg.slice(2));
+  if (ad === 'cat' || ad === 'nl' || ad === 'wc') {
+    const izinli = { cat: '-n', nl: '-ba', wc: '-l' }[ad];
+    return dosyalar(arg[0] === izinli ? arg.slice(1) : arg);
+  }
+  if (ad === 'head' || ad === 'tail') {
+    if (arg[0] === '-n') return /^\d+$/.test(arg[1] ?? '') && dosyalar(arg.slice(2));
+    return dosyalar(/^-n?\d+$/.test(arg[0] ?? '') ? arg.slice(1) : arg);
+  }
+  return false;
+}
+
+const izYolu = (kok, oturum) => join(kok, ETKIN, createHash('sha256').update(oturum).digest('hex').slice(0, 32));
+function izBirak(kok, oturum) {
+  mkdirSync(join(kok, ETKIN), { recursive: true });
+  writeFileSync(join(kok, ETKIN, '.gitignore'), '*\n');
+  writeFileSync(izYolu(kok, oturum), '');
+}
+
+// Karar: null = geçer, metin = engel nedeni.
+export async function karar(arac, girdi, kok) {
+  const { oturum, cwd, cagrilar } = cevir(arac, girdi);
+  const komut = metin(cagrilar[0]?.tool_input?.command).trim();
+  const kabuk = cagrilar[0]?.tool_name === 'Bash';
+  const turKomutu = kabuk && (komut === BASLA || /guvenlik-turu\/scripts\//.test(komut));
+  if (!turKomutu && !(oturum && existsSync(izYolu(kok, oturum)))) return null; // tur yok: normal işe karışma
+  if (!oturum) return 'Oturum kimliği okunamadı; tur koruması açılamaz.';
+  if (turKomutu) izBirak(kok, oturum);
+  if (cwd && kabuk && realpathSync(cwd) !== realpathSync(kok)) return 'Güvenlik turu proje kökünden çalıştırılır; aracı proje kökünde aç.';
+  if (komut === BASLA && kabuk) return null;
+
+  const { denetle } = await import('./guvenlik-tur-kapisi.mjs');
+  const kurallar = await import('./guvenlik-yalniz-git.mjs');
+  for (const c of cagrilar) {
+    if (c.tool_name === 'Read') {
+      const ad = metin(c.tool_input.file_path).split('/').pop();
+      if (!ad || kurallar.GIZLI_AD.test(ad)) return 'Gizli dosya (şifre, anahtar) okunamaz.';
+      continue;
+    }
+    if (kabuk && okumaIzinliMi(c.tool_input.command, kok, kurallar)) continue;
+    const s = denetle(c, kok);
+    if (s.engel) return s.sebep + (kabuk ? OKUMA_NOTU : '');
+    if (!['Bash', 'Write', 'Edit', 'Agent'].includes(c.tool_name) && YAZABILEN.test(c.tool_name) && !ZARARSIZ.has(c.tool_name)) return `Güvenlik turunda \`${c.tool_name}\` aracı kapalı.`;
+  }
+  return null;
+}
+
+export function cikti(arac, sebep) {
+  if (arac === 'agy') return JSON.stringify(sebep === null ? {} : { decision: 'deny', reason: sebep });
+  return sebep === null ? '' : JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: sebep } });
+}
+
+async function kanca(arac, kok) {
+  let sebep;
+  try {
+    let veri = '';
+    process.stdin.setEncoding('utf8');
+    for await (const p of process.stdin) veri += p;
+    sebep = await karar(arac, JSON.parse(veri), kok);
+  } catch (e) {
+    // Hangi oturum olduğu bilinmiyorsa da engellenir: sessizce açık kalmaktansa görünür hata.
+    sebep = `Güvenlik turu kancası hata verdi, güvenlik için engellendi (${e.message}).`;
+  }
+  process.stdout.write(cikti(arac, sebep));
+}
+
+function basla(kok) {
+  let acik = false;
+  try { acik = readdirSync(join(kok, ETKIN)).some((ad) => ad !== '.gitignore' && Date.now() - statSync(join(kok, ETKIN, ad)).mtimeMs < TAZE_MS); } catch { /* iz yok */ }
+  process.stdout.write(acik ? 'KORUMA AÇIK: tura başlayabilirsin.\n'
+    : 'KORUMA KAPALI: kanca çalışmadı. Tura BAŞLAMA; kullanıcıya proje klasörüne ve kancalara güven vermesini söyle (`/hooks`).\n');
+  process.exitCode = acik ? 0 : 1;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const kok = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+  const mod = process.argv[2];
+  if (mod === 'basla') basla(kok);
+  else await kanca(mod === 'agy' ? 'agy' : 'codex', kok);
+}

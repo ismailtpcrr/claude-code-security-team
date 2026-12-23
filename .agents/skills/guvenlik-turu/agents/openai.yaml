@@ -1,0 +1,5 @@
+interface:
+  display_name: "Güvenlik turu"
+  short_description: "Projede güvenlik turu çalıştırır ve tek rapor yazar"
+policy:
+  allow_implicit_invocation: false
