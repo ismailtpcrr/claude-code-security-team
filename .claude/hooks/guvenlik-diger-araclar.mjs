@@ -141,7 +141,8 @@ function basla(kok) {
   process.exitCode = acik ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// argv[1] gerçek yola çevrilir: proje sembolik bağlı yoldan açılsa da çalışır.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const kok = resolve(fileURLToPath(new URL('../..', import.meta.url)));
   const mod = process.argv[2];
   if (mod === 'basla') basla(kok);

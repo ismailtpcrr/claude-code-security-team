@@ -12,8 +12,7 @@
 // (gizli dosyaları settings.json'daki Read yasak kuralları korur). Kaynaksız, bizim kararımız.
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { izinliMi as gitIzinliMi, sozcukler } from './guvenlik-yalniz-git.mjs';
+import { izinliMi as gitIzinliMi, sozcukler, dogrudanMi } from './guvenlik-yalniz-git.mjs';
 
 const RAPOR_DIZINI = '.claude/guvenlik/raporlar';
 const PROFIL = '.claude/guvenlik/profil.md';
@@ -128,6 +127,6 @@ function hata() {
   process.exit(2);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (dogrudanMi(import.meta.url)) {
   try { cli(); } catch { hata(); }
 }

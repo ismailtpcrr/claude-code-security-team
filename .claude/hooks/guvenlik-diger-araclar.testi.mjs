@@ -132,3 +132,15 @@ test('hooks.json komutları kabukta gerçekten çalışır (alt klasörden de)',
     assert.match(r.stdout, /deny/, dosya + r.stderr);
   }
 }));
+
+test('proje sembolik bağlı yoldan açılsa da bütün kancalar engeller', () => icinde((kok) => {
+  const bag = `${kok}-bag`;
+  symlinkSync(kok, bag);
+  try {
+    const girdi = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf x' } });
+    for (const f of ['guvenlik-tur-kapisi', 'guvenlik-yalniz-git']) assert.equal(spawnSync('node', [join(bag, `.claude/hooks/${f}.mjs`)], { input: girdi }).status, 2, f);
+    gonder(bag, cx('Bash', { command: BASLA }));
+    assert.equal(gonder(bag, cx('Bash', { command: 'rm -rf x' })), 'deny');
+    assert.equal(gonder(bag, cx('Bash', { command: 'git status' })), 'gecer');
+  } finally { rmSync(bag); }
+}));

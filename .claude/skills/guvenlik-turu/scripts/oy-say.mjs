@@ -6,7 +6,7 @@
 // Güven eşiği yoktur: sonucu oylar belirler, güven yalnız rapora yazılır (fikir: claude-security aynı). Yalnız dosya okur, hiçbir şey yazmaz ve çalıştırmaz.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 
 const ONEM_SIRASI = ['küçük', 'önemli', 'kritik'];
 const GUVEN_SIRASI = ['düşük', 'orta', 'yüksek'];
@@ -165,7 +165,7 @@ const oku = (yol) => {
   try { return readFileSync(yol, 'utf8'); } catch { return null; }
 };
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (dogrudanMi(import.meta.url)) {
   const [aday, ...dogrulamalar] = process.argv.slice(2);
   if (!aday || dogrulamalar.length === 0) {
     process.stderr.write('Kullanım: oy-say.mjs <aday-N.md> <dogrulama-N-1.md> [<dogrulama-N-2.md> [<dogrulama-N-3.md>]]\n');

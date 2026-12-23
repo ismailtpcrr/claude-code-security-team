@@ -19,11 +19,11 @@ import {
   readFileSync, readdirSync, writeFileSync, mkdirSync, lstatSync, realpathSync, readlinkSync, openSync, readSync, closeSync, constants,
 } from 'node:fs';
 import { join, posix, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { profilDesenleri, profilMaddeleri, suz, sistemMi, gizliMi, paketKlasorleri } from './dosya-listesi.mjs';
 import { oncekiRaporBul, tasinacaklar, konumuGuncelle } from './onceki.mjs';
 import { farkBol, degisiklikMetni } from './degisiklik.mjs';
 import { duzeltmeMi, dosyalariAyir, gecmisSec } from './gecmis.mjs';
+import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 
 const RAPORLAR = '.claude/guvenlik/raporlar';
 const PROFIL = '.claude/guvenlik/profil.md';
@@ -510,4 +510,4 @@ function cli() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) cli();
+if (dogrudanMi(import.meta.url)) cli();

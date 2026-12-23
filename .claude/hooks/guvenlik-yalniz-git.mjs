@@ -169,6 +169,16 @@ function hata() {
   process.exit(2);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Betik doğrudan mı çalıştırıldı? Node modülün adresini gerçek yola çevirir ama argv[1]'i çevirmez: proje sembolik bağlı bir yoldan
+// açıldıysa ikisi farklıdır ve kanca sessizce hiçbir şey yapmadan geçerdi. Bu yüzden argv[1] de çözülür.
+export function dogrudanMi(modulUrl) {
+  const yol = process.argv[1];
+  if (!yol) return false;
+  let gercek = yol;
+  try { gercek = realpathSync(yol); } catch { /* ham yol */ }
+  return modulUrl === pathToFileURL(gercek).href;
+}
+
+if (dogrudanMi(import.meta.url)) {
   try { cli(); } catch { hata(); }
 }

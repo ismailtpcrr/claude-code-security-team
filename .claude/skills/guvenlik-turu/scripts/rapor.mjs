@@ -15,13 +15,13 @@
 // kodu çağırır, ara dosyaları da siler; README "Once these files are written…"). Model hatırlamak zorunda değildir.
 import { lstatSync, openSync, readFileSync, readdirSync, writeFileSync, closeSync, constants } from 'node:fs';
 import { basename, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { bolumler, turKlasoru, turGirdileri, metinOku, dosyaAlani, RAPOR_DIZINI } from './kapsam-say.mjs';
 import { gizle } from './gizle.mjs';
 import { satirIzi, konumAyir, KIMLIK_CWE } from './onceki.mjs';
 import { hesapla, oyOku, KARARSIZ } from './oy-say.mjs';
 import { denetle } from './baslat.mjs';
 import { DEGISINCE_KAYNAK, belgeMi, gizliMi, profilDesenleri, testDosyasiMi } from './dosya-listesi.mjs';
+import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 
 // İkinci bakış işinin durum.json `isler[].parca` adı (SKILL.md 3b2; yalnız haritalı tur).
 export const IKINCI_BAKIS = 'ikinci bakış';
@@ -585,7 +585,7 @@ function raporuYaz(yol, metin) {
   try { writeFileSync(fd, metin); } finally { closeSync(fd); }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (dogrudanMi(import.meta.url)) {
   const arg = process.argv.slice(2);
   const kullanim = `Kullanım: rapor.mjs ${RAPOR_DIZINI}/<tur klasörü>`;
   if (arg.length !== 1) {

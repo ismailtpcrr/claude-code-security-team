@@ -9,7 +9,7 @@
 // hiç okuma bildirmeyen araştırmacı kayıp sayılır (workflows/scan.js:721-738). Kod kopyalanmadı.
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, relative, isAbsolute, basename, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 
 export const RAPOR_DIZINI = '.claude/guvenlik/raporlar';
 
@@ -180,7 +180,7 @@ export function turGirdileri(klasor) {
   return { durum, dosyalar, isler, liste, kapsam: kapsamSay({ kaynak, parcalar, ciktilar }) };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (dogrudanMi(import.meta.url)) {
   const arg = process.argv.slice(2);
   if (arg.length !== 1) {
     process.stderr.write(`Kullanım: kapsam-say.mjs ${RAPOR_DIZINI}/<tur klasörü>\n`);
