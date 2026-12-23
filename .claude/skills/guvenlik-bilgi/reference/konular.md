@@ -1,14 +1,13 @@
-# Konu listesi (inceleyicinin son kontrolü) ve ek paketler
+# Son liste (yalnız liste ajanı): 9 konu, aranacaklar ve ek paketler
 
-- Kaynaklar: OWASP Top 10:2025 (`standartlar/top10-2025.md`), CWE Top 25:2025 (`standartlar/cwe-top25-2025.md`), Anthropic claude-code-security-review istem kategorileri (MIT; https://github.com/anthropics/claude-code-security-review). Dokuz başlıkta gruplama bizim kararımız (kaynaksız).
-- Neden sonda: baştan verilen çerçeve modelin dikkatini daraltabiliyor (ölçüm: arXiv 2603.18740, ön baskı); kısa liste atlanan konuyu görünür kılıyor (arXiv 2401.16310, ön baskı; uygulayıcı deneyimi). Listenin sonda kullanımının etkisi ölçülmedi.
+- Kaynaklar: OWASP Top 10:2025 (`standartlar/top10-2025.md`), CWE Top 25:2025 (`standartlar/cwe-top25-2025.md`). Dokuz başlıkta gruplama bizim kararımız (kaynaksız).
+- Neden ayrı ve sonda: ana inceleme claude-security gibi bu listeye bakmadan arar (`inceleme-proseduru.md` "Arama"). Bu liste bizim farkımızdır ve turun sonunda tek bir ajanda (`guvenlik-liste`) çalışır: bulunan adayları görür, yalnız yenileri ekler. Ek bakışı ayrı ajana verme fikri claude-security'den (`workflows/scan.js`: ikinci araştırmacıya ilkinin bulguları verilir, tekrar yazmaz). Liste testlerde yeni aday bulmazsa çıkarılır (bizim kararımız, kaynaksız). Baştan verilen çerçeve dikkati daraltabilir (arXiv 2603.18740, ön baskı); kısa liste atlanan konuyu görünür kılar (arXiv 2401.16310, ön baskı). Etkisi ölçülmedi.
 
-## Kullanım
+## Kullanım (liste ajanı)
 
-1. Önce serbest izle: parçadaki her giriş noktasından girdiyi tehlikeli noktaya kadar izle. Bu aşamada liste aramayı sınırlamaz.
-2. Sonra kontrol: aşağıdaki 9 konu ve sana verilen ek paketlerin her biri için ya aday yaz, ya `YOK — <tek satır neden>` de, ya da kodda göremiyorsan `doğrulanamadı — <neden>` yaz. Atlama yok.
-3. Listede olmayan bir açık gördüysen `Liste dışı` başlığına yaz.
-4. Aday alanı `Kaynak (konu + kimlikler)`: konu numarası + ilgili kimlikler (ör. `Konu 1 · A01 · CWE-639 · API1:2023`).
+1. Her konu ve verilen her ek paket maddesi için tek sonuç: mevcut aday kapsıyorsa `aday-N`; yeni açık bulduysan `yeni-K`; yoksa `YOK — <tek satır neden>`; kodda göremiyorsan `doğrulanamadı — <neden>`. Atlama yok.
+2. Hiçbir konuya uymayan mevcut adaylar `Liste dışı` satırına yazılır.
+3. Yeni adayın `Kaynak (kimlikler)` alanı: en belirgin tek CWE + konu numarası + ilgili kimlikler (ör. `CWE-639 · Konu 1 · A01:2025 · API1:2023`).
 
 ## Ortak konular
 
@@ -22,9 +21,25 @@
 8. Güvensiz ayar ve varsayılanlar — Güvenlik ayarı kapalı, hata ayıklama açık, varsayılan tehlikeli mi? (A02)
 9. Mantık hataları ve beklenmeyen durumlar — Denetim yanlış sırada mı? Önbellek ya da yeniden kullanım denetimi atlatıyor mu? Hata ya da beklenmeyen girdi durumunda kod açık kalıyor (fail-open) mu? (A06, A10; CWE-20)
 
+## Aranacaklar (konuları kapatırken okuma rehberi)
+
+- Atıf: Sınıf tablosu ve çatıya özgü kontroller OWASP Secure Agent Playbook "Security Code Review" play'inin (`plugins/code-security-skills/plays/code-review-security.md`) uyarlamasıdır. Kaynak: https://github.com/OWASP/secure-agent-playbook @ 65d4efd2cd0b081d52101e9708792b944e4ddebb . Lisans: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/). © OWASP Foundation. Değişiklik: Türkçeye çevrildi, `inceleme-proseduru.md`'den buraya taşındı.
+
+| Sınıf (Playbook) | Aranacaklar (Playbook) |
+| --- | --- |
+| Enjeksiyon | SQL birleştirme/parametresiz sorgu, kabuk komutunda girdi, çıktı kodlamasız HTML, değerlendirilen şablon, yol gezinme (`../`), HTTP başlığında CRLF, günlüğe temizlenmemiş girdi |
+| Kimlik doğrulama ve oturum | Koda gömülü kimlik bilgisi, kimliksiz uç nokta, zayıf parola ilkesi, URL/günlükte oturum belirteci, çıkış/parola değişiminde oturum geçersiz kılmama, JWT sorunları (none algoritması, süre yok, zayıf anahtar), hassas işlemde MFA yok |
+| Yetkilendirme | Eksik yetki denetimi, nesne başvurusunda sahiplik doğrulamama (IDOR), yatay ve dikey yetki yükseltme, RBAC/ABAC eksikliği, kullanıcı/kiracıya göre süzmeyen sorgular |
+| Kriptografi | Zayıf algoritma (parola için MD5/SHA1, DES, RC4), ECB, gömülü anahtar/IV, hassas veri için bekleme halinde şifreleme yok, TLS zorunlu değil, kendi yazılmış kripto, kısa anahtar |
+| Veri ifşası | Hata iletisi/yığın izinde hassas veri, istek-yanıtta kişisel veri günlüğü, kaynak/yapılandırma/URL'de kimlik bilgisi, gereğinden fazla alan dönen API, üretimde hata ayıklama kipi |
+| Güvensiz yapılandırma | Varsayılan kimlik bilgisi, gereksiz özellik (hata ayıklama uç noktası, yönetim paneli), eksik güvenlik başlığı, aşırı serbest CORS, dizin listeleme |
+| Serileştirme ve veri bütünlüğü | Güvenilmeyen veriyi serileştirmeden çıkarma, güvenilmeyen kaynaktan gelen veride bütünlük denetimi yok, imzasız çerez/belirteç, durum değiştiren işlemde CSRF koruması yok |
+
+Çatıya özgü kontroller (Playbook "Framework-Specific Checks", örnekler): React/Next.js (güvensiz HTML oluşturma kaynaklı XSS, sunucu tarafı veri çekmede SSRF, açık API rotaları), Express/Node (helmet yok, prototip kirliliği), Django (ham SQL, CSRF muafiyeti, `DEBUG=True`), Flask (Jinja2 autoescape kapalı), Spring (SpEL enjeksiyonu, actuator ifşası, toplu atama), Rails (toplu atama), Go net/http (zaman aşımı yok, dosya işlemlerinde TOCTOU). Projenin çatısı listede yoksa profildeki çatıya özgü riskleri ilgili Cheat Sheet'ten (`secim-rehberi.md`) oku.
+
 ## Ek paketler
 
-Tanıcı profilin `Ek paketler` alanına, harita her parçaya, tespit işaretine göre seçer. Paket maddeleri de konu kontrolünde aynı kuralla (aday ya da `YOK — neden`) kapatılır.
+Tanıcı profilin `Ek paketler` alanına tespit işaretine göre seçer; profilde alan yoksa liste ajanı bu tabloyla kendisi seçer. Paket maddeleri de konu kontrolünde aynı kuralla kapatılır.
 
 | Tespit işareti | Paket dosyası |
 | --- | --- |

@@ -28,29 +28,29 @@ Dış girdinin girdiği yerler ve güvenin değiştiği sınırlar.
 ## Üçüncü taraflar
 Kullanılan dış servisler ve verinin onlara akışı.
 
-## Uyum
-Uyulması gereken yasa ve standartlar (ör. KVKK, GDPR, COPPA).
-
 ## Ek paketler
-Konu listesine eklenecek paket dosyaları (`konular.md` "Ek paketler" tablosundan), her biri tespit işaretiyle: `- <dosya adı>: <tespit işareti, yol>` ya da `- yok`.
+Liste ajanının konu listesine ekleyeceği paket dosyaları (`konular.md` "Ek paketler" tablosundan), her biri tespit işaretiyle: `- <dosya adı>: <tespit işareti, yol>` ya da `- yok`.
 
 ## Gizli dosyalar
-Okunmaması gereken gizli dosya yolları (içerikleri asla gösterilmez).
+Okunmaması gereken gizli dosya yolları (içerikleri asla gösterilmez). Tur başlangıç betiği (`baslat.mjs`) bu satırları okur ve bu dosyaları listeden düşer. Biçim:
+- Her satıra TEK desen, ters tırnak içinde, sonra neden: ``- `sirlar/` — üretim anahtarları``. Bir satıra iki desen yazma (betik yalnız ilkini alır).
+- Desen: `/` ile biten = kökten klasör (`sirlar/`); `/` içermeyen = her klasörde o ad (`*.pem`, `config`); `/` içeren = kökten yol (`src/eski`); `*` = `/` hariç her şey, `**` = alt klasörler dahil.
+- Hiç yoksa tek satır: `- yok`.
 
 ## Kapsam dışı
-İncelenmeyecek yollar ve her biri için neden (ör. proje kopyaları, bilerek açıklı örnekler).
+İncelenmeyecek yollar ve her biri için neden (ör. proje kopyaları, bilerek açıklı örnekler). Biçim `Gizli dosyalar` ile aynı (her satıra ters tırnak içinde tek desen + neden; yoksa `- yok`); betik bu yolları listeden düşer ve rapor her maddeyi nedeniyle "İncelenmeyen"e yazar. Yanlış bir dışlama oradaki açığı gizler; yalnız gerçekten incelenmemesi gereken yolları yaz.
 
 ## Canlı adresler (yasak)
-Test edilmesi yasak canlı/üretim adresleri. Koruma hook'u bu bölümü makine olarak okur; yalnız şu biçimdeki satırlar sayılır (başka metin, ör. açıklama ve `Kanıt:`, yok sayılır):
-- `- adres: <desen>`: alan adı deseni; `*` yalnız en başta alt alan jokeri olarak (`*.ornek.com`). Bu adres, ağa çıkan/kod çalıştıran bir araçla (curl, node, psql vb.) aynı komutta geçerse komut engellenir.
+Test edilmesi yasak canlı/üretim adresleri. Ajanlar bu bölümü veri olarak okur ve bu adreslere istek atmaz (tur kapısı da tur sırasında yalnız okuma komutlarına izin verir). Biçim:
+- `- adres: <desen>`: alan adı deseni; `*` yalnız en başta alt alan jokeri olarak (`*.ornek.com`).
 - Hiç yoksa tek satır: `- yok`.
-Doldurma: kodda, örnek ortam dosyasında ve belgelerde bulunan gerçek/üretim adreslerini desen olarak yaz; değerler gizli dosyadaysa yalnız bilinen alan adı desenini yaz, değeri değil.
+Doldurma: kodda ve belgelerde bulunan (örnek ortam dosyası okunamaz, gizli dosya desenlerine takılır) gerçek/üretim adreslerini desen olarak yaz; değerler gizli dosyadaysa yalnız bilinen alan adı desenini yaz, değeri değil.
 
 ## Yasak komutlar
-Çalıştırılırsa canlıya bağlanan ya da canlıyı değiştiren komutlar. Hook bu bölümü makine olarak okur; yalnız şu biçim sayılır:
-- `- komut: <komut>`: boşlukla ayrılmış sözcükler (tırnak, `$`, `*`, `;` gibi özel karakter yok). Komut zincirinin herhangi bir yerinde bu sözcüklerle başlayan çağrı (başına `cd x &&`, `timeout`, `env` gelebilir, sonuna argüman eklenebilir) engellenir; `npm run deploy` ile `npm run deploy2` farklıdır. Paket yöneticisi komutlarında `npm`/`yarn`/`pnpm` ve `run`/`run-script` biçimleri eş sayılır.
+Çalıştırılırsa canlıya bağlanan ya da canlıyı değiştiren komutlar. Tur hiçbir proje komutu çalıştırmaz (kapı engeller); bu bölüm ajanlara ve kullanıcıya bilgidir. Biçim:
+- `- komut: <komut>`: komutun kendisi (ör. `npm run deploy`).
 - Hiç yoksa tek satır: `- yok`.
-Doldurma: manifest betiklerinden (ör. `package.json` scripts) canlı veritabanına, üretim API'sine veya üçüncü taraf servise bağlanan komutları bul; betiğin doğrudan çalıştırma biçimini de (`node <betik>`) ayrı satır olarak öner. Biçim hatası (ör. `- komut:` boş, desen geçersiz) hook'un tüm Bash komutlarını engellemesine yol açar.
+Doldurma: manifest betiklerinden (ör. `package.json` scripts) canlı veritabanına, üretim API'sine veya üçüncü taraf servise bağlanan komutları bul; betiğin doğrudan çalıştırma biçimini de (`node <betik>`) ayrı satır olarak öner.
 
 ## Test komutları
 Testleri, tipi ve lint'i çalıştıran komutlar.

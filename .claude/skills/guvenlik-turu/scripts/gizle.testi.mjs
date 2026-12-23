@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { gizle } from './gizle.mjs';
-import { SIR_KALIPLARI } from '../../../hooks/guvenlik-koruma.mjs';
+import { SIR_KALIPLARI } from './gizle.mjs';
 
 const G = '[GİZLENDİ]';
 const BETIK = join(dirname(fileURLToPath(import.meta.url)), 'gizle.mjs');
@@ -123,13 +123,18 @@ test('SIR_KALIPLARI içindeki her kalıp sahte örnekle gizlenir', () => {
     'xoxb-' + '1234567890',
     'postgresql://kullanici:SIFRE123@host',
     'sb_secret_' + 'Ab1_'.repeat(8),
+    'github_pat_' + 'A1b2_'.repeat(6),
+    'sk_test_' + 'q'.repeat(20),
+    'sk-ant-' + 'api03-' + 'x'.repeat(20),
+    'dbPassword = "Ankara1923"',
+    'DB_PASSWORD=Ankara1923x',
   ];
   assert.equal(SIR_KALIPLARI.length, ornekler.length, 'yeni kalıp için örnek ekle');
   SIR_KALIPLARI.forEach((k, i) => {
     assert.ok(k.test(ornekler[i]), `örnek ${i} kalıba uymuyor`);
     const r = gizle(`a ${ornekler[i]} b`);
     assert.equal(r.sayi, 1, `kalıp ${i}`);
-    assert.equal(r.metin.includes(ornekler[i].slice(-8)), false, `kalıp ${i} sızdı`);
+    assert.equal(r.metin.includes(ornekler[i].replace(/"$/, '').slice(-8)), false, `kalıp ${i} sızdı`);
   });
 });
 
@@ -147,4 +152,13 @@ test('CLI yazma hatasında kısa mesaj ve exit 1', { skip: process.getuid?.() ==
   const p = spawnSync('node', [BETIK, dosya], { encoding: 'utf8' });
   assert.equal(p.status, 1);
   assert.ok(p.stderr.length > 0 && !p.stderr.includes('    at '));
+});
+
+test('koda düz yazılmış parola gizlenir (JSON içinde kaçışlı hâli de); yer tutucu ve sıradan metin kalır (G8)', () => {
+  assert.equal(gizle('  silinen: dbPassword = "Ankara1923"').metin, `  silinen: dbPassword = "${G}"`);
+  assert.equal(gizle('{"metin":"const sifre = \\"Ankara1923\\""}').metin, `{"metin":"const sifre = \\"${G}\\""}`);
+  assert.equal(gizle("apiKey: 'abcdef123456'").metin, `apiKey: '${G}'`);
+  for (const m of ['password: "${DB_PASS}"', "token = '<token>'", 'const token = req.headers.authorization', 'API_KEY=process.env.API_KEY',
+    'şifre: "en az sekiz karakter"', 'parola denetimi src/a.ts:12', 'SESSION_TOKEN=$TOKEN'])
+    assert.equal(gizle(m).sayi, 0, m);
 });

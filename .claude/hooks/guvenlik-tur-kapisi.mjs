@@ -1,26 +1,45 @@
 // Güvenlik turu kapısı (PreToolUse; guvenlik-turu becerisinin frontmatter'ında kayıtlı, beceri çağrıldıktan
 // sonra oturum boyunca geçerli): tur sırasında ana oturumun yapabileceklerini daraltır. Resmî db-reader
 // kalıbı: izinsizse stderr + exit 2; hata olursa da engeller (fail-closed). Komut çalıştırmaz, yalnız denetler.
-//   Bash : tek salt okur git (yalniz-git kuralları + rev-parse/symbolic-ref okuma), gizle.mjs <raporlar altı yol>,
+//   Bash : tek salt okur git (yalniz-git kuralları + rev-parse/symbolic-ref okuma + tam olarak
+//          `git ls-files --others --exclude-standard`), gizle.mjs <raporlar altı yol>, oy-say.mjs <raporlar altı 2-4 yol>,
+//          baslat.mjs <kapsam> <düzey> [ana dal] | denetle <tur klasörü> | devam, kapsam-say.mjs ve rapor.mjs <tur klasörü>,
 //          `npm audit --json`, `gitleaks git --redact --ignore-gitleaks-allow --report-format json --report-path <raporlar altı dosya>`. İstisna yok:
 //          agent_type hiçbir alt ajana Bash serbestliği vermez. Write/Edit kuralları herkes için aynıdır.
-//   Agent/Task : yalnız guvenlik-tanici, guvenlik-harita, guvenlik-inceleyici, guvenlik-dogrulayici, guvenlik-uyum.
+//   Agent/Task : yalnız guvenlik-tanici, guvenlik-harita, guvenlik-inceleyici, guvenlik-dogrulayici, guvenlik-liste.
 //   Write/Edit/MultiEdit : yalnız .claude/guvenlik/raporlar/ altı ve .claude/guvenlik/profil.md.
 // Bilinen sınır: yalnız Bash ve dosya yazan araçlar denetlenir; MCP araçları ve Read/Grep/Glob kapsam dışıdır
-// (gizli dosyaları guvenlik-koruma hook'u ayrıca korur). Kaynaksız, bizim kararımız.
+// (gizli dosyaları settings.json'daki Read yasak kuralları korur). Kaynaksız, bizim kararımız.
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { izinliMi as gitIzinliMi } from './guvenlik-yalniz-git.mjs';
+import { izinliMi as gitIzinliMi, sozcukler } from './guvenlik-yalniz-git.mjs';
 
-const KABUK_OZEL = /[;&|<>`$\\\n\r]/;
 const RAPOR_DIZINI = '.claude/guvenlik/raporlar';
 const PROFIL = '.claude/guvenlik/profil.md';
 const GIZLE_BETIGI = '.claude/skills/guvenlik-turu/scripts/gizle.mjs';
-const IZINLI_AJANLAR = new Set(['guvenlik-tanici', 'guvenlik-harita', 'guvenlik-inceleyici', 'guvenlik-dogrulayici', 'guvenlik-uyum']);
+const OY_BETIGI = '.claude/skills/guvenlik-turu/scripts/oy-say.mjs';
+const BASLAT_BETIGI = '.claude/skills/guvenlik-turu/scripts/baslat.mjs';
+const TEK_KLASOR_BETIKLERI = new Set(['.claude/skills/guvenlik-turu/scripts/kapsam-say.mjs', '.claude/skills/guvenlik-turu/scripts/rapor.mjs']);
+
+// baslat.mjs argümanları: kapsam (dal | tam | göreli klasör; `-` ile başlamaz, `..` yok) + düzey, `dal`da isteğe bağlı
+// ana dal; ya da `denetle <raporlar altı klasör>`. Betik argümanları ayrıca kendisi denetler. Bizim kararımız, kaynaksız.
+function baslatArgIzinliMi(a, raporAltinda) {
+  if (a[0] === 'denetle') return a.length === 2 && raporAltinda(a[1]);
+  if (a[0] === 'devam') return a.length === 1;
+  const [kapsam, duzey, ana] = a;
+  if (a.length < 2 || a.length > 3 || !['hafif', 'derin'].includes(duzey)) return false;
+  const klasorOk = /^[^-/]/.test(kapsam) && !kapsam.split('/').includes('..');
+  if (!klasorOk) return false;
+  if (a.length === 3) return kapsam === 'dal' && /^[A-Za-z0-9._/][A-Za-z0-9._/-]*$/.test(ana);
+  return true;
+}
+const IZINLI_AJANLAR = new Set(['guvenlik-tanici', 'guvenlik-harita', 'guvenlik-inceleyici', 'guvenlik-dogrulayici', 'guvenlik-liste']);
 const YAZAN_ARACLAR = new Set(['Write', 'Edit', 'MultiEdit']);
 
-// Var olan en yakın üst dizini gerçek yola çevirir (symlink ile dışarı kaçışı kapatır); yoksa ham yol.
+// Var olan en yakın üst dizini gerçek yola çevirir (symlink ile dışarı kaçışı kapatır); yoksa ham yol. `.native` (işletim
+// sisteminin realpath'i) diskteki asıl yazımı döndürür: Türkçe harfli klasör NFD ya da NFC yazılsa da aynı yol çıkar (N4).
+// Yolları kendimiz NFC'ye çevirmeyiz: biçime duyarlı dosya sistemlerinde (Linux) NFD ve NFC ayrı klasördür. (bizim kararımız, kaynaksız)
 function gercek(yol) {
   const eksik = [];
   let p = yol;
@@ -30,7 +49,7 @@ function gercek(yol) {
     eksik.unshift(p.slice(ust.length + (ust.endsWith(sep) ? 0 : 1)));
     p = ust;
   }
-  try { return join(realpathSync(p), ...eksik); } catch { return yol; }
+  try { return join(realpathSync.native(p), ...eksik); } catch { return yol; }
 }
 
 function yazmaIzinliMi(yol, kok) {
@@ -42,8 +61,8 @@ function yazmaIzinliMi(yol, kok) {
 }
 
 function bashIzinliMi(komut, kok) {
-  if (typeof komut !== 'string' || KABUK_OZEL.test(komut)) return false;
-  const t = komut.trim().split(/\s+/);
+  const t = sozcukler(komut);
+  if (!t) return false;
   if (t[0] === 'npm') return t.length === 3 && t[1] === 'audit' && t[2] === '--json';
   if (t[0] === 'gitleaks') {
     // Yalnız git geçmişi taraması (`dir` yok: çalışma ağacındaki izlenmeyen gizli dosyaları okurdu); rapor yolu raporlar altında.
@@ -53,10 +72,18 @@ function bashIzinliMi(komut, kok) {
     return yazmaIzinliMi(t[7], kok); // kök çözülür, sembolik bağ ile dışarı kaçış kapalı
   }
   if (t[0] === 'node') {
-    return t.length === 3 && t[1] === GIZLE_BETIGI
-      && t[2].startsWith(RAPOR_DIZINI + '/') && !t[2].split('/').includes('..');
+    const raporAltinda = (p) => p.startsWith(RAPOR_DIZINI + '/') && !p.split('/').includes('..');
+    if (t[1] === GIZLE_BETIGI) return t.length === 3 && raporAltinda(t[2]);
+    // oy-say.mjs: aday + 1-3 doğrulama dosyası, hepsi raporlar altında (yalnız okur).
+    if (t[1] === OY_BETIGI) return t.length >= 4 && t.length <= 6 && t.slice(2).every(raporAltinda);
+    if (t[1] === BASLAT_BETIGI) return baslatArgIzinliMi(t.slice(2), raporAltinda);
+    if (TEK_KLASOR_BETIKLERI.has(t[1])) return t.length === 3 && raporAltinda(t[2]);
+    return false;
   }
-  return gitIzinliMi(komut, ['rev-parse', 'symbolic-ref']);
+  // `dal` kapsamı için git'e eklenmemiş ama yok sayılmayan dosyaların listesi. Yalnız bu tam biçim: --exclude-standard
+  // .gitignore'daki (.env gibi) dosyaları listeye almaz; -o/--others başka biçimde yasak kalır. Bizim kararımız, kaynaksız.
+  if (t.join(' ') === 'git ls-files --others --exclude-standard') return true;
+  return gitIzinliMi(komut, ['rev-parse', 'symbolic-ref'], kok);
 }
 
 export function denetle(girdi, kok) {
@@ -65,7 +92,7 @@ export function denetle(girdi, kok) {
   if (typeof arac !== 'string' || arac === '') return { engel: true, sebep: 'Araç adı okunamadı, güvenlik için engellendi.' };
   if (arac === 'Bash') {
     if (bashIzinliMi(gi?.command, kok)) return { engel: false };
-    return { engel: true, sebep: 'Güvenlik turunda Bash yalnız: tek salt okur git (diff/log/show/status/ls-files/grep/rev-parse/symbolic-ref), `node .claude/skills/guvenlik-turu/scripts/gizle.mjs <raporlar altı dosya>`, `npm audit --json` ve `gitleaks git --redact --ignore-gitleaks-allow --report-format json --report-path <raporlar altı dosya>`.' };
+    return { engel: true, sebep: 'Güvenlik turunda Bash yalnız: tek salt okur git (diff/log/show/status/ls-files/grep/rev-parse/symbolic-ref; içerik basan komutta `-- <dosya>` şart, yalnız ad için `--name-only`/`-l`; eklenmemiş dosyalar için yalnız `git ls-files --others --exclude-standard`), `node .claude/skills/guvenlik-turu/scripts/gizle.mjs <raporlar altı dosya>`, `node .claude/skills/guvenlik-turu/scripts/oy-say.mjs <raporlar altı aday ve doğrulama dosyaları>`, `node .claude/skills/guvenlik-turu/scripts/baslat.mjs <kapsam> <düzey> [ana dal]` ya da `baslat.mjs denetle <tur klasörü>` ya da `baslat.mjs devam`, `kapsam-say.mjs <tur klasörü>`, `rapor.mjs <tur klasörü>`, `npm audit --json` ve `gitleaks git --redact --ignore-gitleaks-allow --report-format json --report-path <raporlar altı dosya>`.' };
   }
   if (YAZAN_ARACLAR.has(arac)) {
     if (yazmaIzinliMi(gi?.file_path, kok)) return { engel: false };
@@ -73,7 +100,7 @@ export function denetle(girdi, kok) {
   }
   if (arac === 'Agent' || arac === 'Task') {
     if (IZINLI_AJANLAR.has(gi?.subagent_type)) return { engel: false };
-    return { engel: true, sebep: 'Güvenlik turunda yalnız guvenlik-tanici, guvenlik-harita, guvenlik-inceleyici, guvenlik-dogrulayici ve guvenlik-uyum ajanları çağrılabilir.' };
+    return { engel: true, sebep: 'Güvenlik turunda yalnız guvenlik-tanici, guvenlik-harita, guvenlik-inceleyici, guvenlik-dogrulayici ve guvenlik-liste ajanları çağrılabilir.' };
   }
   if (arac === 'NotebookEdit') return { engel: true, sebep: 'Güvenlik turunda not defteri düzenlenemez.' };
   return { engel: false };

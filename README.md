@@ -6,16 +6,40 @@ Claude Code için güvenlik inceleme ekibi. Projeyi okur, yalnız o projeye uyan
 
 1. **Tanıcı** projeyi okur, profil taslağı çıkarır; sen onaylayınca `.claude/guvenlik/profil.md` yazılır.
 2. **Harita** (yalnız `derin`) kodu en çok 6 parçaya böler, her parçaya tehdit notu yazar.
-3. **İnceleyici** (parça başına bir) önce girdiyi tehlikeli noktaya kadar serbestçe izler, sonra 9 ortak konuyu ve projeye uyan ek paketleri (API, LLM, ajan/MCP, mobil, C/C++, CI) tek tek kapatır.
-4. **Doğrulayıcı** her adayı yeniden izler; kritik ve önemli adaylara 3 doğrulayıcı farklı açılardan bakar, en az 2'si "doğru" derse rapora girer.
-5. **Uyum** (yalnız `tam`, profilde uyum varsa) KVKK, GDPR, çocuk verisi, mağaza kurallarını yoklar. Hukuki görüş değildir.
-6. Ayrıca: `npm audit` (paket açıkları), `gitleaks` (git geçmişinde sızmış sır, kuruluysa).
+3. **İnceleyici** (`hafif`: tek inceleyici; `derin`: parça başına bir) claude-security'nin araştırmacısı gibi listesiz arar: girdiyi tehlikeli noktaya kadar izler (enjeksiyon, kimlik ve yetki, bellek, kripto ve sırlar, ve her tür açık).
+4. **İkinci bakış** (yalnız `derin`, tek inceleyici) ilk aramanın yarım bıraktığı şüphelere, okunmayan dosyalara, bulunan açıkların çevresine ve parçaların sınırlarına bakar.
+5. **Liste** (sonda, tek ajan) bizim farkımızdır: bulunan adayları görür, 9 ortak konuyu ve projeye uyan ek paketleri (API, LLM, ajan/MCP, mobil, C/C++, CI) tek tek kapatır, yalnız yeni adayları ekler. Ana akış listeye bağlı değildir; testlerde işe yaramazsa çıkarılır.
+6. **Doğrulayıcı** her adayı yeniden izler; "doğru" demek için dört soruya kodda kanıtlı "evet" gerekir (kod bunu yapıyor mu, üründe mi, güvenilmeyen biri ulaşabiliyor mu, saldırgan yeni bir şey kazanıyor mu). Kritik ve önemli adaylara önce 2 doğrulayıcı bakar; ayrılırlarsa 3. çağrılır. Oyları bir betik (`oy-say.mjs`) sayar; en az 2 "doğru" alan rapora girer (küçük adaylarda tek doğrulayıcı). Karar verilemeyen aday elenmez, raporda "elle bakılmalı" başlığında durur. Aynı eksik denetime dayanan bulgular ayrı yazılır, ama Özet'te birlikte gösterilir.
+7. Ayrıca: `npm audit` (paket açıkları), `gitleaks` (git geçmişinde sızmış sır, kuruluysa; test dosyasındaki anahtarın gerçek mi, uydurma mı olduğuna bir doğrulayıcı bakar).
+
+Aynı kapsamda (`tam` ya da aynı klasör) yeniden tur yaptığında önceki raporun bulgularından kodu değişmemiş olanlar yeniden doğrulanır (claude-security'deki gibi). Raporda olmayan bir bulgu düzelmiş sayılmaz; düzelttiğini kontrol etmek için o kodu yeniden incelet.
+
+Kayıt işlerini model değil betikler yapar (claude-security'deki gibi): dosya listesi ve başlangıç kaydı (`baslat.mjs`), okunmayan dosyaların hesabı (`kapsam-say.mjs`), oyların sayımı (`oy-say.mjs`), raporun bulgular, sayılar ve sabit satırlar kısmı ve turun sonunda sırların temizlenmesi (`rapor.mjs`). Raporun başında tarama durumu yazar: `TAM` ya da `EKSİK` ve nedeni (yarım kalan inceleme, alınmamış oy, tur sırasında değişen kod); EKSİK rapor temiz sonuç sayılmaz. Rapor `.claude/guvenlik/raporlar/<tarih>-<saat>-<kapsam>/rapor.md` dosyasındadır; her tur ayrı klasördür.
 
 ## Kurulum
 
-Bu klasördeki `.claude/` içeriğini projenin `.claude/` klasörüne kopyala. Projede zaten `.claude/settings.json` varsa buradaki `hooks` bölümünü elle birleştir (koruma kancası gizli dosyaları ve canlı sistemleri korur).
+Gereken: bilgisayarda Node.js (kancalar ve betikler `node` ile çalışır; `node --version` ile bak). Node yoksa kancalar çalışamaz ve tur komutları engellenir.
 
-Testler: `node --test .claude/hooks/*.testi.mjs .claude/skills/guvenlik-turu/scripts/gizle.testi.mjs`
+Gereken: Claude Code 2.1.271 ya da üstü (`claude --version` ile bak). Ajanlardaki `omitClaudeMd` alanı (ajan projenin CLAUDE.md dosyalarını yüklemeden başlar) bu sürümde belgelenmiştir.
+
+Proje klasörüne güven vermiş olmalısın (Claude Code klasörü ilk açışta sorar): Anthropic belgesine göre proje ajanlarının kancaları ancak güvenilen çalışma alanında çalışır.
+
+Bu klasördeki `.claude/` içeriğini projenin `.claude/` klasörüne kopyala; `settings.local.json` ve `guvenlik/` klasörü varsa onları kopyalama (kişisel izinler ve bu deponun kendi raporları).
+
+`.claude/settings.json` gizli dosyaları korur: Claude'un `.env`, anahtar ve kimlik bilgisi dosyalarını okumasını yasaklayan bir liste (`permissions.deny`). Liste ana oturumda da güvenlik ajanlarında da geçerlidir. Tur sırasında aynı dosyalar git ile de okunamaz: kancalar `git show HEAD:.env` gibi gizli dosya yolu geçen git komutlarını ve dosya adı verilmeden içerik basan komutları (ör. düz `git diff`) reddeder. Projede zaten bir `.claude/settings.json` varsa üzerine yazma; buradaki `deny` satırlarını kendi dosyandaki `permissions.deny` listesine ekle:
+
+```json
+{
+  "permissions": {
+    "allow": ["(senin var olan kuralların aynen kalır)"],
+    "deny": ["Read(**/.env)", "Read(**/.env.*)", "Read(**/*.pem)", "... (buradaki settings.json'daki satırların hepsi)"]
+  }
+}
+```
+
+Bu liste yalnız Claude'un dosya okuma araçlarını durdurur; bazı kabuk komutları yine okuyabilir. En sağlamı sırları depoda ve git geçmişinde tutmamaktır (claude-security README'si de aynısını önerir). `.env.example` gibi örnek dosyalar da bu listeye takılır; ajanlar ayar adlarını koddan öğrenir.
+
+Testler: `node --test .claude/hooks/*.testi.mjs .claude/skills/guvenlik-turu/scripts/*.testi.mjs`
 
 ## Kullanım
 
@@ -23,14 +47,14 @@ Testler: `node --test .claude/hooks/*.testi.mjs .claude/skills/guvenlik-turu/scr
 
 | Komut | Ne inceler | Varsayılan düzey |
 | --- | --- | --- |
-| `dal` | Ana daldan bu yana değişen kod + onu kullanan kod (en çok 30 dosya) | `hafif` |
+| `dal` | Ana daldan bu yana değişen kod (commit edilmemiş değişiklikler, yeni ve silinen dosyalar dahil) + onu kullanan kod (en çok 30 dosya) | `hafif` |
 | `<klasör>` | O klasör + onu kullanan kod | `hafif` |
 | `tam` | Bütün proje | `derin` |
 | `devam` | Yarım kalan turu sürdürür | — |
 
-Düzeyi elle seçebilirsin: `dal derin`, `tam hafif`. Tur bitince `/clear` yaz (tur kapısı normal işleri engeller).
+Düzeyi elle seçebilirsin: `dal derin`, `tam hafif`. Bilgisayarındaki o anki kod incelenir: commit ya da `git add` gerekmez; `.gitignore`'daki dosyalar (ör. `.env`) incelenmez. Tur bitince `/clear` yaz (tur kapısı normal işleri engeller).
 
-Projeye özel her şey projenin `.claude/guvenlik/` klasörüne yazılır (profil, istisnalar, raporlar); bu klasördeki sistem genel kalır.
+Projeye özel her şey projenin `.claude/guvenlik/` klasörüne yazılır (profil, raporlar); bu klasördeki sistem genel kalır. Tur her rapor klasörüne kendiliğinden (`baslat.mjs`) bir `.gitignore` koyar; raporlar açıkların ayrıntısını taşıdığı için commit'e girmez. Bir raporu depoda tutmak istersen o klasördeki `.gitignore`'u sil.
 
 ## Kaynaklar ve lisanslar
 
@@ -39,4 +63,4 @@ Bu proje Anthropic'in resmî ürünü değildir; Claude Code için yazılmış b
 - **Kod** (`.claude/hooks/*.mjs`, `.claude/skills/guvenlik-turu/scripts/*.mjs`, `.claude/settings.json`): MIT, bkz. `LICENSE`.
 - **Metinler** (ajanlar, beceriler, konu listesi, standart özetleri, README): CC BY-SA 4.0, bkz. `LICENSE-CC-BY-SA-4.0.txt`. Bunları değiştirip paylaşırsan aynı lisansla paylaşmalı ve kaynağı belirtmelisin.
 
-Dayanılan kaynaklar: OWASP Top 10, API Security Top 10, LLM ve Agentic Top 10, MASVS, CI/CD Top 10, Cheat Sheet Series (CC BY-SA 4.0); OWASP Secure Agent Playbook (CC BY 4.0); MITRE CWE Top 25 (CWE kullanım koşulları, © The MITRE Corporation); Anthropic claude-code-security-review (MIT, telif notu `inceleme-proseduru.md` sonunda). Sürümler, adresler ve ayrıntı: `.claude/skills/guvenlik-bilgi/reference/kaynaklar.md`.
+Dayanılan kaynaklar: OWASP Top 10, API Security Top 10, LLM ve Agentic Top 10, MASVS, CI/CD Top 10, Cheat Sheet Series (CC BY-SA 4.0); OWASP Secure Agent Playbook (CC BY 4.0); MITRE CWE Top 25 (CWE kullanım koşulları, © The MITRE Corporation). Çalışma biçiminin fikri Anthropic'in claude-security eklentisinden gelir; metni ya da kodu kopyalanmadı. Sürümler, adresler ve ayrıntı: `.claude/skills/guvenlik-bilgi/reference/kaynaklar.md`.

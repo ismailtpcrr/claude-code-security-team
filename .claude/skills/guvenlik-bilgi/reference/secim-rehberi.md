@@ -20,14 +20,14 @@
 
 ## Tespit işaretinden standart ve rehbere
 
-Not (2026-12-09): kontrol listesi olarak ASVS kullanılmaz; her turda `konular.md`'deki 9 konu, ek paketler de `konular.md` tablosuyla seçilir. Bu tablo yalnız Cheat Sheet bulmak içindir; "Standart dosyası" sütunundaki `ASVS` bölümleri OWASP dizininde Cheat Sheet'e giden başvurudur, okunacak dosya değildir.
+Not (2026-12-09): kontrol listesi olarak ASVS kullanılmaz; her turun sonunda liste ajanı `konular.md`'deki 9 konuyu ve ek paketleri (`konular.md` tablosu) kapatır. Bu tablo yalnız Cheat Sheet bulmak içindir; "Standart dosyası" sütunundaki `ASVS` bölümleri OWASP dizininde Cheat Sheet'e giden başvurudur, okunacak dosya değildir.
 
 | Projede şu varsa (tespit işareti) | Standart dosyası | Cheat Sheet(ler) | OWASP kaynağı |
 | --- | --- | --- | --- |
 | Web arayüzü (HTML/JS, çerez, tarayıcıda çalışan kod) | `ASVS` V3, V1 | Content Security Policy, Cross Site Scripting Prevention, DOM based XSS Prevention, Cross-Site Request Forgery Prevention, HTML5 Security | IndexASVS V1, V3; Playbook play `owasp-top10-web-review` (web uygulaması denetimi; play Top 10 2021 temellidir) |
 | HTTP/REST uç noktaları, OpenAPI/Swagger, API ağ geçidi | `ASVS` V4; `api-top10-2023` | REST Security, REST Assessment, Web Service Security | IndexASVS V4; Playbook play `api-security-review` (OpenAPI belgesi, REST/GraphQL/gRPC/SOAP kodu, API ağ geçidi yapılandırması) |
 | GraphQL / WebSocket | `ASVS` V4 (ilgili alt bölümler) | GraphQL, WebSocket Security | IndexASVS V4.3, V4.4; ASVS "kullanılmıyorsa GraphQL, WebSocket, SOAP gibi bölümleri çıkar" (0x03, "Forking the ASVS") |
-| `react-native`, `expo`, Android (Java/Kotlin/Gradle) veya iOS (Swift/Obj-C/Xcode) kaynağı | `masvs-2` (ASVS'e ek) | Mobile Application Security; MASVS dizinindeki Cheat Sheet'ler (bkz. aşağıdaki "Mobil" alt tablo) | IndexMASVS; Playbook play `mobile-code-review` (yalnız kaynak; yalnız APK/IPA varsa çalıştırılmaz, uyarılır) |
+| `react-native`, `expo`, Android (Java/Kotlin/Gradle) veya iOS (Swift/Obj-C/Xcode) kaynağı | `masvs-2` | Mobile Application Security; MASVS dizinindeki Cheat Sheet'ler (bkz. aşağıdaki "Mobil" alt tablo) | IndexMASVS; Playbook play `mobile-code-review` (yalnız kaynak; yalnız APK/IPA varsa çalıştırılmaz, uyarılır) |
 | Giriş, parola, şifre sıfırlama, MFA | `ASVS` V6 | Authentication, Password Storage, Forgot Password, Multifactor Authentication, Credential Stuffing Prevention | IndexASVS V6 |
 | Oturum / belirteç (çerez, JWT, oturum yenileme) | `ASVS` V7, V9 | Session Management, JSON Web Token | IndexASVS V7, V9 |
 | OAuth / OIDC / SAML | `ASVS` V10, V9 | OAuth2, SAML Security | IndexASVS V10, V9 |

@@ -1,1 +1,5 @@
 .DS_Store
+# Kişisel Claude Code ayarları (ör. yalnız bu bilgisayarda açık eklentiler); repoya ve kopyalanan sisteme girmez.
+.claude/settings.local.json
+# Çalışma planları ve notları (yerel yollar ve kişisel proje adları içerir); yalnız bu bilgisayarda kalır.
+docs/
