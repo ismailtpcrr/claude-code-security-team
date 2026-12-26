@@ -1,10 +1,10 @@
 # Güvenlik turu
 
-Claude Code için güvenlik inceleme ekibi; Gemini (Antigravity CLI) ve Codex için bağlantı dosyaları da vardır. Projeyi okur, yalnız o projeye uyan konuları denetler, tek rapor yazar. Kodu değiştirmez, düzeltme yapmaz.
+Claude Code için güvenlik inceleme ekibi; Gemini (Antigravity CLI), Codex ve OpenCode için bağlantı dosyaları da vardır. Projeyi okur, yalnız o projeye uyan konuları denetler, tek rapor yazar. Kodu değiştirmez, düzeltme yapmaz.
 
 ## Hızlı başlangıç
 
-Gereken: Node.js, git ve bu araçlardan biri: Claude Code, Gemini (Antigravity CLI, `agy`) ya da Codex.
+Gereken: Node.js, git ve bu araçlardan biri: Claude Code, Gemini (Antigravity CLI, `agy`), Codex ya da OpenCode (`opencode`).
 
 ```bash
 git clone https://github.com/ismailtpcrr/claude-code-security-team.git
@@ -17,13 +17,14 @@ Sonra kendi projende yapay zekâ aracını aç ve yaz:
 | --- | --- | --- |
 | Claude Code | `/guvenlik-turu dal` | Tam tur denendi |
 | Gemini (`agy`) | `/guvenlik-turu dal` | Bağlantı denendi, tam tur denenmedi |
+| OpenCode (`opencode` v2) | `/guvenlik-turu dal` | Bağlantı denendi, tam tur denenmedi |
 | Codex | önce `/hooks` ile kancaya güven ver, sonra `$guvenlik-turu dal` | Henüz denenmedi, resmî belgelere göre yazıldı |
 
 İlk çağrı projeni tanır ve onayına bir profil sunar; onayladıktan sonra aynı komutu bir kez daha yaz. Turlar kendi aboneliğinin kullanım hakkından harcar: `dal` en ucuzu, `tam` çok pahalı olabilir.
 
-Betik yalnız dosya kopyalar. Var olan ayar dosyalarını silmez, eksik kayıtları ekler. Yalnız bir araç için kurmak istersen sonuna adını yaz: `claude`, `gemini` ya da `codex`. Güncellemek için `git pull` yapıp betiği yeniden çalıştır. Windows'ta denenmedi.
+Betik yalnız dosya kopyalar. Var olan ayar dosyalarını silmez, eksik kayıtları ekler. Yalnız bir araç için kurmak istersen sonuna adını yaz: `claude`, `gemini`, `codex` ya da `opencode`. Güncellemek için `git pull` yapıp betiği yeniden çalıştır. Windows'ta denenmedi.
 
-**English:** A security review team for AI coding tools. It reads your code, verifies each finding and writes one report; it never changes your code. Install with the two commands above (they only copy files), then run `/guvenlik-turu dal` in Claude Code or Antigravity CLI, or `$guvenlik-turu dal` in Codex (trust the hook with `/hooks` first). Scopes: `dal` = current branch, `<folder>`, `tam` = whole repo. Instructions and reports are in Turkish. The Codex connection has not been tested yet.
+**English:** A security review team for AI coding tools. It reads your code, verifies each finding and writes one report; it never changes your code. Install with the two commands above (they only copy files), then run `/guvenlik-turu dal` in Claude Code, Antigravity CLI, or OpenCode (v2), or `$guvenlik-turu dal` in Codex (trust the hook with `/hooks` first). Scopes: `dal` = current branch, `<folder>`, `tam` = whole repo. Instructions and reports are in Turkish. The Codex connection has not been tested yet.
 
 ## Nasıl çalışır
 
@@ -62,18 +63,18 @@ Kurulumu `kur.mjs` yapar (bkz. Hızlı başlangıç). Elle kurmak istersen bu kl
 
 Bu liste yalnız Claude'un dosya okuma araçlarını durdurur; bazı kabuk komutları yine okuyabilir. En sağlamı sırları depoda ve git geçmişinde tutmamaktır (claude-security README'si de aynısını önerir). `.env.example` gibi örnek dosyalar da bu listeye takılır; ajanlar ayar adlarını koddan öğrenir.
 
-### Gemini (Antigravity CLI) ve Codex
+### Gemini (Antigravity CLI), Codex ve OpenCode
 
-Asıl sistem yine `.claude/` içindedir; `.agents/` ve `.codex/` klasörlerindeki küçük dosyalar bu araçları oraya yönlendirir. Claude Code'un kurulu olması gerekmez.
+Asıl sistem yine `.claude/` içindedir; `.agents/`, `.codex/` ve `.opencode/` klasörlerindeki küçük dosyalar bu araçları oraya yönlendirir. Claude Code'un kurulu olması gerekmez.
 
-1. `kur.mjs` kullanmıyorsan: `.claude/` ile birlikte, Gemini için `.agents/`, Codex için hem `.agents/` hem `.codex/` klasörünü projene kopyala. Projede zaten `hooks.json` varsa üzerine yazma, içindeki kaydı ekle.
+1. `kur.mjs` kullanmıyorsan: `.claude/` ile birlikte, Gemini için `.agents/`, Codex için hem `.agents/` hem `.codex/`, OpenCode için `.opencode/` klasörünü projene kopyala. Projede zaten `hooks.json` varsa üzerine yazma, içindeki kaydı ekle (OpenCode `opencode.json` gerektirmez; `.opencode/plugins/guvenlik-turu.js` kendiliğinden yüklenir).
 2. Aracı proje kökünde aç; klasöre ve kancalara güven ver (Codex kancayı sen onaylamadan çalıştırmaz: `/hooks`).
-3. Turu başlat: `agy`de `/guvenlik-turu dal`, Codex'te `$guvenlik-turu dal`. Bitince yeni konuşma aç.
+3. Turu başlat: `agy` ve `opencode`da `/guvenlik-turu dal`, Codex'te `$guvenlik-turu dal`. Bitince yeni konuşma aç (OpenCode'da `/new`).
 
 Farklar:
-- Tur, kancanın çalıştığını ilk komutta sınar; `KORUMA KAPALI` yazarsa başlamaz. Bu iki araçta kanca çökerse araç komutu geçirir (Claude Code'da durur), yani koruma Claude Code'dakinden zayıftır.
-- `settings.json`'daki gizli dosya listesi yalnız Claude Code'da her zaman geçerlidir; bu araçlarda aynı dosyalar yalnız tur sırasında ve kanca üzerinden korunur.
-- Antigravity CLI 1.6.3'te bağlantı denendi (2026-12-24): beceri, ajan çağırma ve koruma çalışıyor; tam bir tur henüz yapılmadı. Codex bağlantısı yalnız resmî belgelere göre yazıldı, Codex'te hiç denenmedi. Modeller farklı olduğu için sonuçlar da farklı olabilir.
+- Tur, kancanın çalıştığını ilk komutta sınar; `KORUMA KAPALI` yazarsa başlamaz. `agy` ve Codex'te kanca çökerse araç komutu geçirir (Claude Code'da durur), yani koruma Claude Code'dakinden zayıftır. OpenCode v2'de eklenti (`tool.execute.before`) hata fırlatarak aracı durdurur ve alt ajan oturumlarını (`parentID`) kök oturuma bağlar; ancak eklenti hiç yüklenmezse yine `basla` uyarısına güvenilir.
+- `settings.json`'daki gizli dosya listesi yalnız Claude Code'da her zaman geçerlidir; bu araçlarda aynı dosyalar tur sırasında kanca üzerinden (OpenCode'da ek olarak alt ajan izinleriyle) korunur.
+- Antigravity CLI 1.6.3'te bağlantı denendi (2026-12-24), OpenCode 2.6.7'de bağlantı denendi (2026-12-26): beceri/komut, ajan çağırma ve koruma çalışıyor; tam bir tur henüz yapılmadı. OpenCode bağlantısı v2 eklenti API'sini kullanır (v1'de çalışmaz). Codex bağlantısı yalnız resmî belgelere göre yazıldı, Codex'te hiç denenmedi. Modeller farklı olduğu için sonuçlar da farklı olabilir.
 
 Testler: `node --test kur.testi.mjs .claude/hooks/*.testi.mjs .claude/skills/guvenlik-turu/scripts/*.testi.mjs`
 
@@ -96,7 +97,7 @@ Projeye özel her şey projenin `.claude/guvenlik/` klasörüne yazılır (profi
 
 Bu proje Anthropic'in resmî ürünü değildir; Claude Code için yazılmış bağımsız bir topluluk projesidir. Google ve OpenAI ile de bağlantısı yoktur.
 
-- **Kod** (`kur.mjs`, `kur.testi.mjs`, `.claude/hooks/*.mjs`, `.agents/hooks.json`, `.codex/hooks.json`, `.claude/skills/guvenlik-turu/scripts/*.mjs`, `.claude/settings.json`): MIT, bkz. `LICENSE`.
+- **Kod** (`kur.mjs`, `kur.testi.mjs`, `.claude/hooks/*.mjs`, `.agents/hooks.json`, `.codex/hooks.json`, `.opencode/plugins/*.js`, `.claude/skills/guvenlik-turu/scripts/*.mjs`, `.claude/settings.json`): MIT, bkz. `LICENSE`.
 - **Metinler** (ajanlar, beceriler, konu listesi, standart özetleri, README): CC BY-SA 4.0, bkz. `LICENSE-CC-BY-SA-4.0.txt`. Bunları değiştirip paylaşırsan aynı lisansla paylaşmalı ve kaynağı belirtmelisin.
 
 Dayanılan kaynaklar: OWASP Top 10, API Security Top 10, LLM ve Agentic Top 10, MASVS, CI/CD Top 10, Cheat Sheet Series (CC BY-SA 4.0); OWASP Secure Agent Playbook (CC BY 4.0); MITRE CWE Top 25 (CWE kullanım koşulları, © The MITRE Corporation). Çalışma biçiminin fikri Anthropic'in claude-security eklentisinden gelir; metni ya da kodu kopyalanmadı. Sürümler, adresler ve ayrıntı: `.claude/skills/guvenlik-bilgi/reference/kaynaklar.md`.

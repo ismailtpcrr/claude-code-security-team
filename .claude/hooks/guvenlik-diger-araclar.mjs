@@ -1,15 +1,16 @@
-// Diğer araçlar için tur kapısı: Antigravity CLI (`agy`, Gemini) ve Codex'in PreToolUse girdisini guvenlik-tur-kapisi.mjs'in
-// anladığı biçime çevirir ve aynı kuralları uygular. Kural burada yeniden yazılmaz, yalnız araç adları çevrilir.
-//   node .claude/hooks/guvenlik-diger-araclar.mjs agy|codex   (kanca; .agents/hooks.json ve .codex/hooks.json çağırır)
-//   node .claude/hooks/guvenlik-diger-araclar.mjs basla       (turun ilk komutu; koruma açıldı mı, onu söyler)
+// Diğer araçlar için tur kapısı: Antigravity CLI (`agy`, Gemini), Codex ve OpenCode'un araç öncesi girdisini
+// guvenlik-tur-kapisi.mjs'in anladığı biçime çevirir ve aynı kuralları uygular. Kural burada yeniden yazılmaz, yalnız araç adları çevrilir.
+//   node .claude/hooks/guvenlik-diger-araclar.mjs agy|codex|opencode  (kanca; .agents/hooks.json, .codex/hooks.json ve .opencode/plugins/guvenlik-turu.js çağırır)
+//   node .claude/hooks/guvenlik-diger-araclar.mjs basla               (turun ilk komutu; koruma açıldı mı, onu söyler)
 // Claude Code'da kapı beceriyle açılır; bu araçlarda beceriye bağlı kanca yok, kanca hep çalışır. Bu yüzden kapı `basla` (ya da bir tur
-// betiği) görülünce o oturum için açılır: `.claude/guvenlik/etkin/<oturum özeti>`. Alt ajanlar aynı oturum kimliğini taşır. Yeni
-// oturumda kapı kapalıdır. (bizim kararımız, kaynaksız)
-// İki araç da kancanın KENDİSİ çökerse komutu geçirir (resmî belgeleri: antigravity.google/docs/hooks "fail open";
-// learn.chatgpt.com/docs/hooks). Bu yüzden her hata burada yakalanıp "engelle"ye çevrilir ve `basla` kancanın çalıştığını sınar.
+// betiği) görülünce o oturum için açılır: `.claude/guvenlik/etkin/<oturum özeti>`. Alt ajanlar aynı oturum kimliğini taşır
+// (OpenCode'da eklenti alt oturumun `parentID` zincirini kök oturuma çözer). Yeni oturumda kapı kapalıdır. (bizim kararımız, kaynaksız)
+// agy ve Codex kancanın KENDİSİ çökerse komutu geçirir (resmî belgeleri: antigravity.google/docs/hooks "fail open";
+// learn.chatgpt.com/docs/hooks); OpenCode eklentisi hata fırlatınca aracı durdurur. Yine de her hata yakalanıp "engelle"ye çevrilir ve
+// `basla` kancanın çalıştığını sınar.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ETKIN = '.claude/guvenlik/etkin';
@@ -18,9 +19,38 @@ const TAZE_MS = 60_000;
 const OKUMA_NOTU = ' Dosya okumak için: `cat`, `nl -ba`, `head -n N`, `tail -n N`, `wc -l`, `sed -n \'1,200p\'` (yalnız proje içindeki, gizli olmayan dosya) ve `ls`; aramak için `git grep -l` sonra `git grep -n <kalıp> -- <dosya>`.';
 // Adı bunlardan birini taşıyan başka araç (MCP, tarayıcı, zamanlayıcı, yeni ajan tanımı) turda kapalıdır.
 const YAZABILEN = /mcp|write|edit|replace|create|delete|define_subagent|schedule|generate|browser|execute|patch|notebook/i;
-const ZARARSIZ = new Set(['write_todos', 'write_stdin']);
+const ZARARSIZ = new Set(['write_todos', 'write_stdin', 'todowrite']);
+// OpenCode'da MCP araçları `<sunucu>_<araç>` adıyla (mcp öneki olmadan) gelir; bu yüzden yalnız bilinen zararsız yerleşik araçlar serbesttir.
+const OPENCODE_SERBEST = new Set(['question', 'skill', 'todowrite', 'todoread']);
 
 const metin = (x) => (typeof x === 'string' ? x : '');
+
+function gercekYol(yol) {
+  const eksik = [];
+  let p = yol;
+  while (!existsSync(p)) {
+    const ust = dirname(p);
+    if (ust === p) return yol;
+    eksik.unshift(p.slice(ust.length + (ust.endsWith(sep) ? 0 : 1)));
+    p = ust;
+  }
+  try { return join(realpathSync(p), ...eksik); } catch { return yol; }
+}
+
+function projeIcindeGizlisizMi(yol, kok, GIZLI_AD) {
+  if (typeof yol !== 'string' || !yol.trim()) return false;
+  const parca = yol.replace(/[[\]]/g, '').split(/[\\/]/).pop();
+  if (!parca || GIZLI_AD.test(parca)) return false;
+  try {
+    const hedef = gercekYol(resolve(kok, yol));
+    const rel = relative(realpathSync(kok), hedef);
+    if (rel.startsWith('..') || isAbsolute(rel)) return false;
+    const son = hedef.split(/[\\/]/).pop();
+    return Boolean(son && !GIZLI_AD.test(son));
+  } catch {
+    return false;
+  }
+}
 
 // Aracın girdisi → { oturum, cwd, cagrilar: [{ tool_name, tool_input }] }; tanınmayan araç adıyla kalır.
 export function cevir(arac, g) {
@@ -40,6 +70,25 @@ export function cevir(arac, g) {
       cagrilar = liste.map((s) => ({ tool_name: 'Agent', tool_input: { subagent_type: ['', 'inherit'].includes(metin(s?.Workspace)) ? s?.TypeName : null } }));
     }
     return { oturum: metin(g?.rootConversationId) || metin(g?.conversationId), cwd: metin(a.Cwd) || metin(g?.cwd), cagrilar };
+  }
+  if (arac === 'opencode') {
+    const ad = metin(g?.tool);
+    const a = g?.input ?? {};
+    const tek = (tool_name, tool_input) => [{ tool_name, tool_input }];
+    let cagrilar;
+    if (ad === 'shell' || ad === 'bash') cagrilar = tek('Bash', { command: a.command });
+    else if (ad === 'read') cagrilar = tek('Read', { file_path: a.path ?? a.filePath });
+    else if (ad === 'write') cagrilar = tek('Write', { file_path: a.path ?? a.filePath });
+    else if (ad === 'edit' || ad === 'multiedit') cagrilar = tek('Edit', { file_path: a.path ?? a.filePath });
+    else if (ad === 'patch' || ad === 'apply_patch') {
+      const yama = metin(a.patchText) || metin(a.command);
+      const yollar = [...yama.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1]);
+      cagrilar = (yollar.length ? yollar : [null]).map((y) => ({ tool_name: 'Write', tool_input: { file_path: y } }));
+    } else if (ad === 'subagent' || ad === 'task') cagrilar = tek('Agent', { subagent_type: a.agent ?? a.subagent_type });
+    else if (ad === 'glob' || ad === 'grep' || ad === 'list') cagrilar = tek('Search', { aranan: ad, path: a.path, include: a.include, pattern: a.pattern });
+    else if (OPENCODE_SERBEST.has(ad)) cagrilar = tek(ad, a);
+    else cagrilar = tek('YasakArac', { ad });
+    return { oturum: metin(g?.rootSessionID) || metin(g?.sessionID), cwd: metin(g?.cwd) || metin(a.workdir), cagrilar };
   }
   const ad = metin(g?.tool_name);
   const a = g?.tool_input ?? {};
@@ -95,15 +144,26 @@ export async function karar(arac, girdi, kok) {
   if (!turKomutu && !(oturum && existsSync(izYolu(kok, oturum)))) return null; // tur yok: normal işe karışma
   if (!oturum) return 'Oturum kimliği okunamadı; tur koruması açılamaz.';
   if (turKomutu) izBirak(kok, oturum);
-  if (cwd && kabuk && realpathSync(cwd) !== realpathSync(kok)) return 'Güvenlik turu proje kökünden çalıştırılır; aracı proje kökünde aç.';
+  if (cwd && kabuk) {
+    let ayni = false;
+    try { ayni = realpathSync(resolve(kok, cwd)) === realpathSync(kok); } catch { ayni = false; }
+    if (!ayni) return 'Güvenlik turu proje kökünden çalıştırılır; aracı proje kökünde aç.';
+  }
   if (komut === BASLA && kabuk) return null;
 
   const { denetle } = await import('./guvenlik-tur-kapisi.mjs');
   const kurallar = await import('./guvenlik-yalniz-git.mjs');
   for (const c of cagrilar) {
+    if (c.tool_name === 'YasakArac') return `Güvenlik turunda \`${c.tool_input?.ad || '?'}\` aracı kapalı.`;
     if (c.tool_name === 'Read') {
-      const ad = metin(c.tool_input.file_path).split('/').pop();
-      if (!ad || kurallar.GIZLI_AD.test(ad)) return 'Gizli dosya (şifre, anahtar) okunamaz.';
+      if (!projeIcindeGizlisizMi(c.tool_input?.file_path, kok, kurallar.GIZLI_AD)) return 'Gizli dosya (şifre, anahtar) veya proje dışı dosya okunamaz.';
+      continue;
+    }
+    if (c.tool_name === 'Search') {
+      const p = metin(c.tool_input?.path).trim();
+      if (p && !projeIcindeGizlisizMi(p, kok, kurallar.GIZLI_AD)) return 'Gizli dosya veya proje dışı klasör aranamaz.';
+      const suz = c.tool_input?.aranan === 'glob' ? metin(c.tool_input?.pattern) : metin(c.tool_input?.include);
+      if (suz && suz.replace(/[*?[\]]/g, '').split(/[\\/]/).some((s) => kurallar.GIZLI_AD.test(s))) return 'Gizli dosya deseninde arama yapılamaz.';
       continue;
     }
     if (kabuk && okumaIzinliMi(c.tool_input.command, kok, kurallar)) continue;
@@ -115,7 +175,7 @@ export async function karar(arac, girdi, kok) {
 }
 
 export function cikti(arac, sebep) {
-  if (arac === 'agy') return JSON.stringify(sebep === null ? {} : { decision: 'deny', reason: sebep });
+  if (arac === 'agy' || arac === 'opencode') return JSON.stringify(sebep === null ? {} : { decision: 'deny', reason: sebep });
   return sebep === null ? '' : JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: sebep } });
 }
 
@@ -137,14 +197,18 @@ function basla(kok) {
   let acik = false;
   try { acik = readdirSync(join(kok, ETKIN)).some((ad) => ad !== '.gitignore' && Date.now() - statSync(join(kok, ETKIN, ad)).mtimeMs < TAZE_MS); } catch { /* iz yok */ }
   process.stdout.write(acik ? 'KORUMA AÇIK: tura başlayabilirsin.\n'
-    : 'KORUMA KAPALI: kanca çalışmadı. Tura BAŞLAMA; kullanıcıya proje klasörüne ve kancalara güven vermesini söyle (`/hooks`).\n');
+    : 'KORUMA KAPALI: kanca çalışmadı. Tura BAŞLAMA; kullanıcıya proje klasörüne ve kancalara güven vermesini söyle (`/hooks` ya da OpenCode eklentisi).\n');
   process.exitCode = acik ? 0 : 1;
 }
 
-// argv[1] gerçek yola çevrilir: proje sembolik bağlı yoldan açılsa da çalışır.
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+// argv[1] gerçek yola çevrilir: proje sembolik bağlı yoldan açılsa da çalışır; sanal/eksik yolda (ör. Bun /$bunfs) içe aktarma çökmez.
+const dogrudan = (() => {
+  if (!process.argv[1]) return false;
+  try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href; } catch { return false; }
+})();
+if (dogrudan) {
   const kok = resolve(fileURLToPath(new URL('../..', import.meta.url)));
   const mod = process.argv[2];
   if (mod === 'basla') basla(kok);
-  else await kanca(mod === 'agy' ? 'agy' : 'codex', kok);
+  else await kanca(mod === 'agy' || mod === 'opencode' ? mod : 'codex', kok);
 }

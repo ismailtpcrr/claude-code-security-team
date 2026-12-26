@@ -1,5 +1,5 @@
 // Kurulum: güvenlik turunu bir projeye kopyalar. Yalnız dosya kopyalar; ağa çıkmaz, komut çalıştırmaz.
-//   node kur.mjs <proje klasörü> [claude] [gemini] [codex]     (araç yazılmazsa üçü de)
+//   node kur.mjs <proje klasörü> [claude] [gemini] [codex] [opencode]   (araç yazılmazsa dördü de)
 // Yalnız bu sistemin `guvenlik-*` dosyalarını yazar (yeniden çalıştırmak günceller). Projenin kendi ayar dosyalarını silmez:
 // settings.json ve hooks.json varsa yalnız eksik kayıtları ekler; okunamıyorsa dokunmaz ve söyler. (bizim kararımız, kaynaksız)
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const DEPO = dirname(fileURLToPath(import.meta.url));
-export const ARACLAR = ['claude', 'gemini', 'codex'];
+export const ARACLAR = ['claude', 'gemini', 'codex', 'opencode'];
 const BIZIM = /guvenlik-diger-araclar\.mjs/;
 
 // Birleştiriciler: var olan ayar + bizimki → yeni ayar. Var olan hiçbir kayıt silinmez ya da değişmez.
@@ -70,6 +70,9 @@ export function kur(hedef, araclar = ARACLAR) {
   if (araclar.includes('gemini') || araclar.includes('codex')) kopyala('.agents/skills');
   if (araclar.includes('gemini')) { kopyala('.agents/agents'); birlestir('.agents/hooks.json', agyKancaBirlestir); }
   if (araclar.includes('codex')) { kopyala('.codex/agents'); birlestir('.codex/hooks.json', codexKancaBirlestir); }
+  if (araclar.includes('opencode')) {
+    for (const k of ['.opencode/agents', '.opencode/plugins', '.opencode/commands', '.opencode/skills']) kopyala(k);
+  }
   return sonuc;
 }
 
@@ -77,12 +80,13 @@ const BASLAT = {
   claude: 'Claude Code : projede `claude` aç, `/guvenlik-turu dal` yaz',
   gemini: 'Gemini      : projede `agy` aç, `/guvenlik-turu dal` yaz',
   codex: 'Codex       : projede `codex` aç, `/hooks` ile kancaya güven ver, `$guvenlik-turu dal` yaz',
+  opencode: 'OpenCode    : projede `opencode` aç, `/guvenlik-turu dal` yaz',
 };
 
 // argv[1] gerçek yola çevrilir: proje sembolik bağlı yoldan açılsa da çalışır.
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [hedefArg, ...secim] = process.argv.slice(2);
-  const hata = (m) => { process.stderr.write(`${m}\nKullanım: node kur.mjs <proje klasörü> [claude] [gemini] [codex]\n`); process.exit(2); };
+  const hata = (m) => { process.stderr.write(`${m}\nKullanım: node kur.mjs <proje klasörü> [claude] [gemini] [codex] [opencode]\n`); process.exit(2); };
   if (!hedefArg || hedefArg.startsWith('-')) hata('Proje klasörünü yaz.');
   const yanlis = secim.find((a) => !ARACLAR.includes(a));
   if (yanlis) hata(`Bilinmeyen araç: ${yanlis}`);
