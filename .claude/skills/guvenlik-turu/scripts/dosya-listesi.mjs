@@ -87,8 +87,8 @@ export const profilMaddeleri = (profilMetni, baslik) => profilKalemleri(profilMe
 // Yalnız bu güvenlik sisteminin kendi dosyaları: `.claude/guvenlik/` (profil, raporlar), `guvenlik-*` ajan ve kancaları,
 // `guvenlik-*` becerileri. Projenin öteki `.claude/` dosyaları (kendi ajanları, ayarları, kancaları) kaynaktır: claude-security
 // bu tür dosyalardaki araç iznini ve ayarı kod sayar (workflows/scan.js changedDocumentsBrief). (ayrım bizim kararımız, kaynaksız)
-// Diğer araçların bağlantı dosyaları (`.agents/`, `.codex/` altındaki `guvenlik-*`) da bu sistemindir.
-const SISTEM = /^(?:\.claude\/(?:guvenlik\/|(?:agents|hooks)\/guvenlik-[^/]+$|skills\/guvenlik-[^/]+\/)|\.agents\/(?:agents\/guvenlik-[^/]+$|skills\/guvenlik-[^/]+\/)|\.codex\/agents\/guvenlik-[^/]+$)/u;
+// Diğer araçların bağlantı dosyaları (`.agents/`, `.codex/`, `.opencode/` altındaki `guvenlik-*`) da bu sistemindir.
+const SISTEM = /^(?:\.claude\/(?:guvenlik\/|(?:agents|hooks)\/guvenlik-[^/]+$|skills\/guvenlik-[^/]+\/)|\.agents\/(?:agents\/guvenlik-[^/]+$|skills\/guvenlik-[^/]+\/)|\.codex\/agents\/guvenlik-[^/]+$|\.opencode\/(?:(?:agents|plugins|commands)\/guvenlik-[^/]+$|skills\/guvenlik-[^/]+\/))/u;
 export function sistemMi(yol) {
   return SISTEM.test(nfc(yol));
 }

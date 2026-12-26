@@ -186,7 +186,11 @@ test('suz: dal turunda değişen vendor/build/dist kodu kaynaktır; test, üreti
   assert.deepEqual(s.arka_plan, ['dist/a.min.js', 'tests/t.js', 'vendor/lib/test/t.js', 'src/generated/a.ts']);
 });
 
-test('sistemMi: diğer araçların bağlantı dosyaları sistemdir; projenin öteki `.agents/` ve `.codex/` dosyaları kaynaktır', () => {
-  for (const y of ['.agents/agents/guvenlik-liste.md', '.agents/skills/guvenlik-turu/SKILL.md', '.codex/agents/guvenlik-liste.toml']) assert.equal(sistemMi(y), true, y);
-  for (const y of ['.agents/hooks.json', '.codex/hooks.json', '.codex/config.toml', '.agents/skills/baska/SKILL.md', 'x/.codex/agents/guvenlik-liste.toml']) assert.equal(sistemMi(y), false, y);
+test('sistemMi: diğer araçların bağlantı dosyaları sistemdir; projenin öteki `.agents/`, `.codex/` ve `.opencode/` dosyaları kaynaktır', () => {
+  for (const y of ['.agents/agents/guvenlik-liste.md', '.agents/skills/guvenlik-turu/SKILL.md', '.codex/agents/guvenlik-liste.toml',
+    '.opencode/agents/guvenlik-liste.md', '.opencode/plugins/guvenlik-turu.js', '.opencode/commands/guvenlik-turu.md', '.opencode/skills/guvenlik-turu/SKILL.md'])
+    assert.equal(sistemMi(y), true, y);
+  for (const y of ['.agents/hooks.json', '.codex/hooks.json', '.codex/config.toml', '.agents/skills/baska/SKILL.md', 'x/.codex/agents/guvenlik-liste.toml',
+    'opencode.json', '.opencode/opencode.jsonc', '.opencode/agents/baska.md', '.opencode/plugins/baska.js', '.opencode/commands/baska.md', '.opencode/skills/baska/SKILL.md', 'x/.opencode/plugins/guvenlik-turu.js'])
+    assert.equal(sistemMi(y), false, y);
 });
