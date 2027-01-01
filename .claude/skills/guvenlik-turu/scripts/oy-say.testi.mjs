@@ -6,20 +6,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { say, adayOnemiOku, oyOku } from './oy-say.mjs';
+import { say, adayOnemiOku, adayGuveniOku, hesapla, oyOku } from './oy-say.mjs';
 
-const oy = (karar, guven, onem) => ({ karar, guven, onem });
+// Oydaki güven sayılmaz (güven adayı yazanındır); ikinci alan yalnız testleri okunur tutar.
+const oy = (karar, _, onem) => ({ karar, onem });
 
 test('küçük aday: tek oy yeter, karar ve önem aynen', () => {
-  assert.deepEqual(say('küçük', [oy('DOĞRU', 'yüksek', 'küçük')]), { sonuc: 'Bulgular', karar: 'DOĞRU', guven: 'yüksek', onem: 'küçük', oy: 1, dogru: 1, neden: 'tek oy' });
+  assert.deepEqual(say('küçük', [oy('DOĞRU', 'yüksek', 'küçük')], 'yüksek'), { sonuc: 'Bulgular', karar: 'DOĞRU', guven: 'yüksek', onem: 'küçük', oy: 1, dogru: 1, neden: 'tek oy' });
   assert.equal(say('küçük', [oy('DOĞRU', 'orta', 'küçük')]).sonuc, 'Bulgular');
   assert.equal(say('küçük', [oy('BELİRSİZ', 'orta', 'küçük')]).sonuc, 'Gözlemler');
 });
 
 test('kritik/önemli: iki DOĞRU geçer, üçüncü oy istenmez', () => {
-  const s = say('kritik', [oy('DOĞRU', 'yüksek', 'kritik'), oy('DOĞRU', 'orta', 'kritik')]);
+  const s = say('kritik', [oy('DOĞRU', 'yüksek', 'kritik'), oy('DOĞRU', 'orta', 'kritik')], 'yüksek');
   assert.equal(s.sonuc, 'Bulgular');
-  assert.equal(s.guven, 'orta'); // DOĞRU diyenlerin en düşüğü
+  assert.equal(s.guven, 'yüksek'); // adayın güveni, oybirliği
   assert.equal(s.onem, 'kritik');
 });
 
@@ -36,7 +37,7 @@ test('kritik/önemli: oylar ayrılırsa (bir DOĞRU) üçüncü oy gerekir', () 
 });
 
 test('üç oyda en az iki DOĞRU geçer', () => {
-  const gecer = say('kritik', [oy('DOĞRU', 'yüksek', 'kritik'), oy('YANLIŞ ALARM', 'düşük', 'kritik'), oy('DOĞRU', 'yüksek', 'kritik')]);
+  const gecer = say('kritik', [oy('DOĞRU', 'yüksek', 'kritik'), oy('YANLIŞ ALARM', 'düşük', 'kritik'), oy('DOĞRU', 'yüksek', 'kritik')], 'yüksek');
   assert.equal(gecer.sonuc, 'Bulgular');
   assert.equal(gecer.guven, 'orta'); // bir oy karşı çıktı: yüksek yazılamaz (CS gradeConfirmed)
   assert.equal(gecer.onem, 'kritik');
@@ -44,19 +45,31 @@ test('üç oyda en az iki DOĞRU geçer', () => {
 });
 
 test('güven eşiği yok: iki DOĞRU yeter, güven yalnız yazılır (CS: karar oyla verilir)', () => {
-  const s = say('önemli', [oy('DOĞRU', 'orta', 'önemli'), oy('DOĞRU', 'yüksek', 'önemli')]);
+  const s = say('önemli', [oy('DOĞRU', 'orta', 'önemli'), oy('DOĞRU', 'yüksek', 'önemli')], 'düşük');
   assert.equal(s.sonuc, 'Bulgular');
-  assert.equal(s.guven, 'orta');
+  assert.equal(s.guven, 'düşük');
   assert.equal(say('önemli', [oy('YANLIŞ ALARM', 'yüksek', 'önemli'), oy('BELİRSİZ', 'yüksek', 'önemli')]).sonuc, 'Gözlemler');
 });
 
-test('güven yalnız düşük/orta/yüksek; itiraz yalnız yükseği indirir; şablon satırı ve eski sayı okunmaz', () => {
-  const uc = (a, b) => say('kritik', [oy('DOĞRU', a, 'kritik'), oy('YANLIŞ ALARM', 'düşük', 'kritik'), oy('DOĞRU', b, 'kritik')]).guven;
-  assert.equal(uc('yüksek', 'yüksek'), 'orta');
-  assert.equal(uc('yüksek', 'düşük'), 'düşük');
-  assert.equal(say('kritik', [oy('DOĞRU', 'yüksek', 'kritik'), oy('DOĞRU', 'yüksek', 'kritik')]).guven, 'yüksek');
-  assert.equal(oyOku(DOGRULAMA('DOĞRU', 'düşük | orta | yüksek', 'kritik')), null);
-  assert.equal(oyOku(DOGRULAMA('DOĞRU', 9, 'kritik')), null);
+test('güven adayındır; itiraz yalnız yükseği indirir; oydaki güven sayılmaz; şablon satırı okunmaz (CS: gradeConfirmed)', () => {
+  const uc = (g) => say('kritik', [oy('DOĞRU', '', 'kritik'), oy('YANLIŞ ALARM', '', 'kritik'), oy('DOĞRU', '', 'kritik')], g).guven;
+  assert.deepEqual([uc('yüksek'), uc('orta'), uc('düşük'), uc(null)], ['orta', 'orta', 'düşük', null]);
+  assert.equal(say('kritik', [oy('DOĞRU', '', 'kritik'), oy('DOĞRU', '', 'kritik')], 'yüksek').guven, 'yüksek');
+  assert.equal(adayGuveniOku('- **Güven**: orta — paneldeki ayara bağlı\n'), 'orta');
+  assert.equal(adayGuveniOku('- **Güven**: düşük | orta | yüksek\n'), null);
+  assert.deepEqual(oyOku(DOGRULAMA('DOĞRU', 9, 'kritik')), oy('DOĞRU', '', 'kritik'));
+  const aday = '- **Önem**: kritik\n- **Güven**: yüksek\n';
+  const d = (k) => DOGRULAMA(k, 'düşük', 'kritik');
+  assert.equal(hesapla(aday, [d('DOĞRU'), d('DOĞRU')]).sonuc.guven, 'yüksek');
+  assert.equal(hesapla(aday, [d('DOĞRU'), d('YANLIŞ ALARM'), d('DOĞRU')]).sonuc.guven, 'orta');
+});
+
+test('dört önem basamağı: ciddi kritik ile önemli arasında; iki oy ister (CS: CRITICAL/HIGH/MEDIUM/LOW)', () => {
+  assert.equal(adayOnemiOku('- **Önem**: ciddi\n'), 'ciddi');
+  assert.equal(say('ciddi', [oy('DOĞRU', '', 'ciddi')]).sonuc, 'Gözlemler');
+  assert.equal(say('ciddi', [oy('DOĞRU', '', 'kritik'), oy('DOĞRU', '', 'ciddi')]).onem, 'ciddi');
+  assert.equal(say('kritik', [oy('DOĞRU', '', 'ciddi'), oy('DOĞRU', '', 'ciddi')]).onem, 'ciddi');
+  assert.equal(say('kritik', [oy('DOĞRU', '', 'kritik'), oy('DOĞRU', '', 'önemli'), oy('DOĞRU', '', 'ciddi')]).onem, 'ciddi');
 });
 
 test('eksik ya da okunamayan oy Bulgular\'a girmez', () => {
@@ -84,7 +97,7 @@ test('dosya okuma: aday önemi ve doğrulama alanları', () => {
   assert.deepEqual(oyOku(DOGRULAMA('YANLIŞ ALARM', 'düşük', 'küçük')), oy('YANLIŞ ALARM', 'düşük', 'küçük'));
   assert.equal(oyOku(DOGRULAMA('DOĞRU | YANLIŞ ALARM | BELİRSİZ', 'yüksek', 'kritik')), null); // şablon satırı oy sayılmaz
   assert.equal(oyOku('boş'), null);
-  assert.equal(oyOku(DOGRULAMA('DOĞRU', 'çok', 'kritik')), null);
+  assert.equal(oyOku(DOGRULAMA('DOĞRU', 'yüksek', 'çok')), null);
 });
 
 const BETIK = fileURLToPath(new URL('./oy-say.mjs', import.meta.url));
@@ -213,6 +226,10 @@ test('BELİRSİZ oylar elenmiş sayılmaz: "karar verilemedi" (G9)', () => {
   assert.equal(say('kritik', [oy('DOĞRU', 'yüksek', 'kritik'), b, oy('YANLIŞ ALARM', 'düşük', 'kritik')]).karar, 'karar verilemedi');
   assert.equal(say('kritik', [b, oy('YANLIŞ ALARM', 'düşük', 'kritik')]).karar, 'geçmedi');
   assert.equal(say('küçük', [b]).karar, 'karar verilemedi');
+  // Kararı engelleyen açılamayan dosya: tarama tamamlanmış sayılmaz (CS: COULD_NOT_READ). Sonucu değiştirmiyorsa sayılmaz.
+  assert.equal(say('kritik', [b, b]).eksik, true);
+  assert.equal(say('küçük', [b]).eksik, true);
+  assert.equal(say('kritik', [b, oy('YANLIŞ ALARM', 'düşük', 'kritik')]).eksik, undefined);
   assert.equal(say('kritik', []).eksik, true);
 });
 

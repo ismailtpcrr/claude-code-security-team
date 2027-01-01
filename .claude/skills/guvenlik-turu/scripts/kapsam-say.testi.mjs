@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { bolumler, okunanlar, kapsamSay } from './kapsam-say.mjs';
+import { bolumler, okunanlar, kapsamSay, turGirdileri } from './kapsam-say.mjs';
 
 test('bolumler: düzey 2 bölümleri ### alt başlıklarıyla birlikte, kod bloğundaki ## başlık sayılmaz', () => {
   const metin = [
@@ -191,4 +191,18 @@ test('okunanlar: mutlak yol ve sondaki açıklama eşleşmeyi bozmaz; hiç iş y
   const m = '## Okunan dosyalar\n- /proj/src/a.ts\n- src/b.ts (tamamı)\n- src/c.ts — 1-40. satırlar\n- `src/(grup)/d.ts`\n- src/e (1).ts\n';
   assert.deepEqual(okunanlar(m, '/proj'), ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/(grup)/d.ts', 'src/e (1).ts']);
   assert.deepEqual(kapsamSay({ kaynak: ['a', 'b'], parcalar: null, ciktilar: [] }).okunmayan, ['a', 'b']);
+});
+
+test('turGirdileri: `dal`da değişen arka plan dosyası okunmalıdır ve gruptadır; `tam`da sayılmaz', () => {
+  const d = mkdtempSync(join(tmpdir(), 'ks-'));
+  try {
+    writeFileSync(join(d, 'dosyalar.json'), JSON.stringify({ kaynak: ['a.ts'], arka_plan: ['a.test.ts'] }));
+    writeFileSync(join(d, 'is-1.md'), '## Adaylar\nAday yok.\n\n## Okunan dosyalar\n- a.ts\n');
+    const hesap = (kapsam) => {
+      writeFileSync(join(d, 'durum.json'), JSON.stringify({ kapsam, parcalar: [{ ad: 'g', dosyalar: ['a.ts'], arka_plan: ['a.test.ts'] }], isler: [{ no: 1, parca: 'g', dosya: 'is-1.md' }] }));
+      return turGirdileri(d).kapsam;
+    };
+    assert.deepEqual(hesap('dal'), { parcasiz: [], okunmayan: ['a.test.ts'], okuma_listesi_yok: [] });
+    assert.deepEqual(hesap('tam'), { parcasiz: [], okunmayan: [], okuma_listesi_yok: [] });
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });

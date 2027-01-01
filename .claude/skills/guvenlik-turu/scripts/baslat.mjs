@@ -1,12 +1,15 @@
 // Tur başlangıç betiği: güvenlik turunun dosya listesini git'ten çıkarır ve süzer, saatli tur klasörünü açar,
 // dosyalar.json ile durum.json iskeletini yazar; `denetle` kayıtlı turdan beri kodun değişip değişmediğine bakar.
 // Kullanım (proje kökünden):
-//   node .claude/skills/guvenlik-turu/scripts/baslat.mjs <dal|tam|klasör> <hafif|derin> [ana-dal]
+//   node .claude/skills/guvenlik-turu/scripts/baslat.mjs <dal|commit|tam|klasör> <hafif|derin> [ana-dal] [--klasor <yol>]
+//     (`commit` = yalnız son commit; `--klasor` yalnız `dal` ve `commit`te: değişikliğin o klasördeki kısmı)
 //   node .claude/skills/guvenlik-turu/scripts/baslat.mjs denetle .claude/guvenlik/raporlar/<tur klasörü>
 //   node .claude/skills/guvenlik-turu/scripts/baslat.mjs devam
-// Çıktı (stdout, tek satır JSON): başlangıçta {klasor, kaynak_sayi, arka_plan_sayi, yeni_sayi, silinen_sayi, silinen_kaynak_sayi, dusulen, onceki_sayi};
-// denetle'de {ayni, neden}; devam'da {klasor | null, ayni, neden} (en yeni bitmemiş tur + denetle).
-// Yazdığı yer yalnız yeni tur klasörü (ilk dosyası kendi .gitignore'u; fikir: claude-security her rapor klasörüne `*`
+//   node .claude/skills/guvenlik-turu/scripts/baslat.mjs urun .claude/guvenlik/raporlar/<tur klasörü> <klasör ya da dosya> [<…> …]
+// Çıktı (stdout, tek satır JSON): başlangıçta {klasor, kaynak_sayi, arka_plan_sayi, yeni_sayi, silinen_sayi, silinen_kaynak_sayi, dusulen, onceki_sayi, ana_dal, bicim, parca_sayi, kayitli_gizli_sayi};
+// denetle'de {ayni, neden}; devam'da {klasor | null, ayni, neden} (en yeni bitmemiş tur + denetle);
+// urun'da {tasinan, kaynak_sayi} (arka planda kalan, ama ajanın ürün kodu dediği klasör ve dosyalar kaynağa geçer).
+// Yazdığı yer yalnız tur klasörü (ilk dosyası kendi .gitignore'u; fikir: claude-security her rapor klasörüne `*`
 // içeren .gitignore yazar, kullanıcı raporu depoda tutmak isterse o tek dosyayı siler; jobs/scan-codebase.md 4. adım).
 // Çıkış kodu: 0 tamam, 1 işlem hatası, 2 kullanım hatası ya da proje kökünde değil, 3 ana dal bulunamadı, 4 profil yok.
 // Fikir: claude-security başlangıç kaydını model değil betik yazar (scripts/write_scan_meta.py;
@@ -19,7 +22,7 @@ import {
   readFileSync, readdirSync, writeFileSync, mkdirSync, lstatSync, realpathSync, readlinkSync, openSync, readSync, closeSync, constants,
 } from 'node:fs';
 import { join, posix, sep } from 'node:path';
-import { profilDesenleri, profilMaddeleri, suz, sistemMi, gizliMi, paketKlasorleri } from './dosya-listesi.mjs';
+import { profilDesenleri, kapsamDisiKalemleri, kayitliGizliler, suz, sistemMi, gizliMi, paketKlasorleri, adaGoreKlasor, adaGoreKlasorler } from './dosya-listesi.mjs';
 import { oncekiRaporBul, tasinacaklar, konumuGuncelle } from './onceki.mjs';
 import { farkBol, degisiklikMetni } from './degisiklik.mjs';
 import { duzeltmeMi, dosyalariAyir, gecmisSec } from './gecmis.mjs';
@@ -27,8 +30,8 @@ import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 
 const RAPORLAR = '.claude/guvenlik/raporlar';
 const PROFIL = '.claude/guvenlik/profil.md';
-const KULLANIM = 'Kullanım: node .claude/skills/guvenlik-turu/scripts/baslat.mjs <dal|tam|klasör> <hafif|derin> [ana-dal]'
-  + ' | denetle .claude/guvenlik/raporlar/<tur klasörü> | devam';
+const KULLANIM = 'Kullanım: node .claude/skills/guvenlik-turu/scripts/baslat.mjs <dal|commit|tam|klasör> <hafif|derin> [ana-dal] [--klasor <yol>]'
+  + ' | denetle .claude/guvenlik/raporlar/<tur klasörü> | devam | urun .claude/guvenlik/raporlar/<tur klasörü> <klasör|dosya>…';
 // git çıktısı için üst sınır (execFileSync varsayılanı 1 MB, büyük farkta yetmez). (bizim kararımız, kaynaksız)
 const AZAMI_CIKTI = 256 * 1024 * 1024;
 
@@ -162,6 +165,13 @@ function goreliYol(ham) {
   return n && n !== '.' ? n : null;
 }
 
+function turYolu(ham) {
+  const klasor = goreliYol(ham);
+  const ad = klasor?.startsWith(`${RAPORLAR}/`) ? klasor.slice(RAPORLAR.length + 1) : '';
+  if (!ad || ad.includes('/')) dur(2, `tur klasörü ${RAPORLAR}/<ad> biçiminde olmalı\n${KULLANIM}`);
+  return klasor;
+}
+
 function argumanlar(argv) {
   if (argv[0] === 'devam') {
     if (argv.length !== 1) dur(2, KULLANIM);
@@ -169,16 +179,28 @@ function argumanlar(argv) {
   }
   if (argv[0] === 'denetle') {
     if (argv.length !== 2) dur(2, KULLANIM);
-    const klasor = goreliYol(argv[1]);
-    const ad = klasor?.startsWith(`${RAPORLAR}/`) ? klasor.slice(RAPORLAR.length + 1) : '';
-    if (!ad || ad.includes('/')) dur(2, `tur klasörü ${RAPORLAR}/<ad> biçiminde olmalı\n${KULLANIM}`);
-    return { komut: 'denetle', klasor };
+    return { komut: 'denetle', klasor: turYolu(argv[1]) };
+  }
+  if (argv[0] === 'urun' && argv.length >= 3) {
+    const klasor = turYolu(argv[1]);
+    const secilen = argv.slice(2).map(goreliYol);
+    if (secilen.includes(null)) dur(2, `klasör göreli olmalı, .. ve \\ içermemeli\n${KULLANIM}`);
+    return { komut: 'urun', klasor, secilen };
+  }
+  // Değişikliğin yalnız bir klasörü (fikir: claude-security `--scope`, jobs/scan-changes.md).
+  let dalKlasoru = null;
+  if (argv.at(-2) === '--klasor') {
+    dalKlasoru = goreliYol(argv.at(-1));
+    if (!dalKlasoru || !['dal', 'commit'].includes(argv[0])) dur(2, `--klasor yalnız dal ve commit kapsamında, göreli yolla verilir\n${KULLANIM}`);
+    argv = argv.slice(0, -2);
   }
   const [kapsamArg, seviye, anaArg, ...fazla] = argv;
   if (!kapsamArg || !['hafif', 'derin'].includes(seviye) || fazla.length > 0) dur(2, KULLANIM);
   if (kapsamArg !== 'dal' && anaArg !== undefined) dur(2, `ana dal yalnız dal kapsamında verilir\n${KULLANIM}`); // (bizim kararımız, kaynaksız)
+  // Yalnız son commit: ilk atasına göre değişiklik turu (fikir: claude-security `--commit`, jobs/scan-changes.md).
+  if (kapsamArg === 'commit') return { komut: 'baslat', kapsam: 'dal', seviye, anaDal: 'HEAD^', dalKlasoru };
   if (kapsamArg === 'dal' || kapsamArg === 'tam') {
-    return { komut: 'baslat', kapsam: kapsamArg, seviye, anaDal: anaArg === undefined ? null : anaDalBicimi(anaArg) };
+    return { komut: 'baslat', kapsam: kapsamArg, seviye, dalKlasoru, anaDal: anaArg === undefined ? null : anaDalBicimi(anaArg) };
   }
   const klasor = goreliYol(kapsamArg);
   if (!klasor) dur(2, `klasör göreli olmalı, .. ve \\ içermemeli (tüm depo için "tam")\n${KULLANIM}`);
@@ -217,13 +239,17 @@ const profilOku = (kok) => {
 const commitAl = (kok) => gitDene(kok, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
 const commitVarMi = (kok, ad) => gitDene(kok, ['rev-parse', '--verify', '-q', `${ad}^{commit}`]) !== null;
 
-// Ana dal: verilmişse o; yoksa origin/HEAD'in gösterdiği, sonra master, sonra main. Hiçbiri yoksa çıkış 3.
+// Ana dal: verilmişse o; yoksa dalın izlediği uzak dal (kendi itilmiş kopyası değilse; ör. `develop`tan açılan dal), sonra origin/HEAD'in
+// gösterdiği, origin/main, origin/master, main, master. Hiçbiri yoksa çıkış 3. (sıra fikri: claude-security scripts/lib/change_base.py)
 function anaDalBul(kok, verilen) {
   if (verilen) {
     if (!commitVarMi(kok, verilen)) dur(3, 'ana dal bulunamadı (verilen ad depoda yok)');
     return verilen;
   }
-  const adaylar = [gitDene(kok, ['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD']), 'master', 'main'];
+  const izlenen = gitDene(kok, ['rev-parse', '--abbrev-ref', '@{upstream}']);
+  const itilen = gitDene(kok, ['rev-parse', '--abbrev-ref', '@{push}']);
+  const adaylar = [izlenen !== itilen ? izlenen : null, gitDene(kok, ['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD']),
+    'origin/main', 'origin/master', 'main', 'master'];
   for (const a of adaylar) if (a && commitVarMi(kok, a)) return a;
   return dur(3, 'ana dal bulunamadı; ana dalı üçüncü argüman olarak ver');
 }
@@ -232,12 +258,13 @@ function anaDalBul(kok, verilen) {
 // tam/klasörde izlenen dosyalar (çalışma ağacında silinenler hariç). izlenmeyen: .gitignore'da olmayan izlenmeyenler.
 // --literal-pathspecs: klasör adındaki *, ?, [ ve : desen sayılmasın. --no-renames: yeniden adlandırma silinen + yeni olur,
 // yapılandırmadan bağımsız. tam/klasörde çalışma ağacında silinen izlenen dosya da `silinen`e gider. (bizim kararımız, kaynaksız)
-function hamListeler(kok, kapsam, ana) {
-  const yolAyraci = kapsam === 'tam' || kapsam === 'dal' ? [] : ['--', kapsam];
+function hamListeler(kok, kapsam, ana, dalKlasoru = null) {
+  const yolAyraci = dalKlasoru ? ['--', dalKlasoru] : kapsam === 'tam' || kapsam === 'dal' ? [] : ['--', kapsam];
   const lsFiles = (...a) => ayir(git(kok, ['--literal-pathspecs', 'ls-files', '-z', ...a, ...yolAyraci]));
   const izlenmeyen = lsFiles('--others', '--exclude-standard');
   if (kapsam === 'dal') {
-    const fark = (suzgec) => ayir(git(kok, ['diff', '-z', '--name-only', '--no-renames', `--diff-filter=${suzgec}`, '--merge-base', ana, '--']));
+    const fark = (suzgec) => ayir(git(kok, ['--literal-pathspecs', 'diff', '-z', '--name-only', '--no-renames', `--diff-filter=${suzgec}`, '--merge-base', ana,
+      '--', ...yolAyraci.slice(1)]));
     return { izlenen: fark('d'), izlenmeyen, silinen: fark('D') };
   }
   const silinen = lsFiles('--deleted');
@@ -353,7 +380,35 @@ function incelenemeyenNotlari(altModul, seyrek, gizli) {
   ];
 }
 
-function baslat(kok, { kapsam, seviye, anaDal }, simdi = new Date()) {
+// Turun biçimi (fikir: claude-security jobs/scan-codebase.md, jobs/scan-changes.md, workflows/scan.js):
+//   tek    = tek inceleyici (`hafif`; en çok 5 dosyalık klasör; yalnız arka plan dosyası olan kapsam)
+//   grup   = `dal derin`: değişen dosyalar 25'erlik gruplara bölünür + değişiklikten dışarı bakan bir inceleyici; harita yok
+//   harita = `tam`/klasör `derin`: harita ajanı parçalara böler + ikinci bakış
+//   null   = incelenecek dosya yok
+// Grup sayısının üst sınırı CS'de 12, bizde 6 (az ajan; bizim kararımız, kaynaksız).
+const GRUP_DOSYASI = 25;
+const AZAMI_GRUP = 6;
+const KUCUK_KLASOR = 5;
+export function turBicimi({ kapsam, seviye, kaynak, arka_plan, silinen_kaynak }) {
+  const asil = kaynak.length + silinen_kaynak.length;
+  if (asil + arka_plan.length === 0) return null;
+  if (seviye === 'hafif' || asil === 0) return 'tek';
+  if (kapsam === 'dal') return 'grup';
+  return kapsam !== 'tam' && asil <= KUCUK_KLASOR ? 'tek' : 'harita';
+}
+export function degisiklikGruplari({ kaynak, arka_plan, silinen_kaynak }) {
+  const hepsi = [...kaynak.map((y) => [y, 'dosyalar']), ...arka_plan.map((y) => [y, 'arka_plan']), ...silinen_kaynak.map((y) => [y, 'silinen'])]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const k = Math.min(AZAMI_GRUP, Math.ceil(hepsi.length / GRUP_DOSYASI));
+  const boy = Math.ceil(hepsi.length / k);
+  return Array.from({ length: k }, (_, i) => {
+    const grup = { ad: `değişiklik ${i + 1}/${k}`, tanim: '-', dosyalar: [], arka_plan: [], silinen: [], durum: 'bekliyor' };
+    for (const [y, tur] of hepsi.slice(i * boy, (i + 1) * boy)) grup[tur].push(y);
+    return grup;
+  });
+}
+
+function baslat(kok, { kapsam, seviye, anaDal, dalKlasoru = null }, simdi = new Date()) {
   if (kapsam !== 'dal' && kapsam !== 'tam') klasorDenetle(kok, kapsam);
   const profil = profilOku(kok);
   if (profil === null) dur(4, `profil yok (${PROFIL}); önce profil adımı`);
@@ -361,8 +416,9 @@ function baslat(kok, { kapsam, seviye, anaDal }, simdi = new Date()) {
   if (!commit) dur(1, 'depoda commit yok; önce bir commit gerekir'); // (bizim kararımız, kaynaksız)
   const ana = kapsam === 'dal' ? anaDalBul(kok, anaDal) : null;
 
-  const desenler = { gizli: profilDesenleri(profil, 'Gizli dosyalar'), kapsamDisi: profilDesenleri(profil, 'Kapsam dışı'), kapsam };
-  const ham = hamListeler(kok, kapsam, ana);
+  const kapsamDisi = kapsamDisiKalemleri(profil, kapsam);
+  const desenler = { gizli: profilDesenleri(profil, 'Gizli dosyalar'), kapsamDisi: kapsamDisi.desenler, kapsam };
+  const ham = hamListeler(kok, kapsam, ana, dalKlasoru);
   const { altModul, seyrek } = incelenemeyen(kok);
   const yokSay = new Set([...altModul, ...seyrek]);
   const buradaki = (y) => kapsam === 'dal' || kapsam === 'tam' || y.startsWith(`${kapsam}/`) || nfc(y).startsWith(`${kapsam}/`);
@@ -409,24 +465,38 @@ function baslat(kok, { kapsam, seviye, anaDal }, simdi = new Date()) {
   // paket_klasorleri: npm audit yalnız kökte çalışır; kök dışındaki package.json klasörleri raporda "denetlenmedi" diye yazılır (M12).
   const dosyalar = {
     kaynak: sonuc.kaynak, arka_plan: sonuc.arka_plan, yeni, silinen,
+    ada_gore_klasorler: adaGoreKlasorler(sonuc.arka_plan, kapsam), // ürün kodu mu, harita ajanı ya da inceleyici karar verir (`urun`)
     silinen_kaynak: silinenKaynak, // yalnız `dal`: silinen kaynak dosyalar; içerikleri degisiklik.md'de, inceleyiciye verilir
     dusulen: sonuc.dusulen, paket_klasorleri: paketKlasorleri(sonuc.kaynak),
     // Profildeki Kapsam dışı maddeleri (desen + neden) rapora yazılsın: yanlış bir dışlama görünür olsun (Gizli dosyalar yazılmaz).
-    kapsam_disi_maddeleri: profilMaddeleri(profil, 'Kapsam dışı'),
+    kapsam_disi_maddeleri: kapsamDisi.maddeler,
     gecmis_duzeltmeler: gecmisDuzeltmeler(kok, ana, new Set([...sonuc.kaynak, ...sonuc.arka_plan])),
+    // git'te kayıtlı gizli adlı dosyalar: `dal`da da bütün depo (sızıntı hangi dalda olursa olsun sızıntıdır), klasör turunda yalnız o klasör.
+    kayitli_gizli: kayitliGizliler(ayir(git(kok, ['--literal-pathspecs', 'ls-files', '-z', ...(kapsam === 'dal' || kapsam === 'tam' ? [] : ['--', kapsam])]))),
   };
+  const bicim = turBicimi({ kapsam, seviye, ...dosyalar });
+  const parcalar = bicim === 'grup' ? degisiklikGruplari(dosyalar) : bicim === 'tek' ? [{ ad: 'tek', tanim: '-', durum: 'bekliyor' }] : [];
+  const bicimNotlari = [
+    ...(anaDal === 'HEAD^' ? ['yalnız son commit (ve varsa kaydedilmemiş değişiklikler) incelendi'] : []),
+    ...(dalKlasoru ? [`değişikliğin yalnız ${dalKlasoru}/ klasöründeki kısmı incelendi`] : []),
+    ...(bicim === 'tek' && seviye === 'derin' ? ['kapsam küçük: `derin` istendi, tek inceleyici yeterli görüldü'] : []),
+    ...(bicim === 'tek' && seviye === 'hafif' ? ['hafif düzey: tek inceleyici'] : []),
+    ...(bicim === 'grup' && dosyalar.kaynak.length + dosyalar.arka_plan.length + silinenKaynak.length > AZAMI_GRUP * GRUP_DOSYASI
+      ? [`değişiklik çok büyük: ${AZAMI_GRUP} gruba bölündü, grup başına ${GRUP_DOSYASI} dosyadan fazla düştü; \`tam\` tur daha uygun olabilir`] : []),
+  ];
   const durum = {
     tarih: tarihMetni(simdi),
     saat: `${iki(simdi.getHours())}:${iki(simdi.getMinutes())}`, // biçim SS:DD (bizim kararımız, kaynaksız)
     kapsam,
     seviye,
+    bicim,
     ana_dal: ana,
     commit,
     kaydedilmemis: git(kok, ['status', '--porcelain=v1', '-z', '--', '.', TUR_HARIC]) !== '',
     agac_ozeti: agac,
     harita: null,
     baglam_kisaltildi: false,
-    parcalar: [],
+    parcalar,
     isler: [],
     onceki,
     adaylar: tasinan.map((x, i) => ({
@@ -434,7 +504,7 @@ function baslat(kok, { kapsam, seviye, anaDal }, simdi = new Date()) {
     })),
     liste: null,
     kok_nedenler: null,
-    kapsam_notlari: incelenemeyenNotlari(altModul.filter(buradaki), seyrek.filter(buradaki), desenler.gizli),
+    kapsam_notlari: [...bicimNotlari, ...incelenemeyenNotlari(altModul.filter(buradaki), seyrek.filter(buradaki), desenler.gizli)],
     rapor: null,
   };
   if (kapsam === 'dal') {
@@ -451,6 +521,10 @@ function baslat(kok, { kapsam, seviye, anaDal }, simdi = new Date()) {
     silinen_kaynak_sayi: silinenKaynak.length,
     dusulen: sonuc.dusulen,
     onceki_sayi: tasinan.length,
+    ana_dal: ana,
+    bicim,
+    parca_sayi: parcalar.length,
+    kayitli_gizli_sayi: dosyalar.kayitli_gizli.length,
   };
 }
 
@@ -471,6 +545,44 @@ export function denetle(kok, klasor) {
   return agacOzeti(kok, dosyalar?.yeni, gizli) === durum.agac_ozeti
     ? { ayni: true, neden: null }
     : { ayni: false, neden: 'çalışma ağacı değişti' };
+}
+
+// Ajanın "ürün kodu" dediği klasör ve dosyaları arka plandan kaynağa alır: parça, okuma hesabı, liste ajanı ve rapor aynı listeyi
+// kullansın. Klasör yalnız `ada_gore_klasorler`deki bir klasör ya da onun altı olabilir; içindeki `x.test.ts` gibi dosyalar kalır. Dosya tek
+// tek verilirse arka plandaki her dosya geçebilir (ör. modele giden `prompts/sistem.md`, ürünün içe aktardığı `test_runner.py`).
+// Aynı klasör ikinci kez verilirse bir şey değişmez.
+function urun(kok, klasor, secilen) {
+  const oku = (ad) => {
+    const yol = join(kok, klasor, ad);
+    try {
+      if (!lstatSync(yol).isFile()) throw new Error();
+      return [yol, JSON.parse(readFileSync(yol, 'utf8'))];
+    } catch { return dur(1, `${ad} okunamadı`); }
+  };
+  const [dosyalarYolu, dosyalar] = oku('dosyalar.json');
+  const [durumYolu, durum] = oku('durum.json');
+  const icinde = (y, k) => y === k || y.startsWith(`${k}/`);
+  const izinli = Array.isArray(dosyalar.ada_gore_klasorler) ? dosyalar.ada_gore_klasorler : [];
+  const arkada = new Set([...dosyalar.arka_plan, ...dosyalar.kaynak]);
+  const yabanci = secilen.find((s) => !arkada.has(s) && !izinli.some((x) => icinde(s, x.klasor)));
+  if (yabanci !== undefined) dur(2, `arka plan listesinde böyle bir dosya ya da klasör yok: ${yabanci}`);
+  const tasinir = (y) => secilen.includes(y) || (adaGoreKlasor(y, durum.kapsam) !== null && secilen.some((s) => icinde(y, s)));
+  const tasinan = dosyalar.arka_plan.filter(tasinir);
+  if (tasinan.length) {
+    dosyalar.kaynak = [...dosyalar.kaynak, ...tasinan];
+    dosyalar.arka_plan = dosyalar.arka_plan.filter((y) => !tasinir(y));
+    dosyalar.paket_klasorleri = paketKlasorleri(dosyalar.kaynak);
+    for (const p of Array.isArray(durum.parcalar) ? durum.parcalar : []) {
+      if (!Array.isArray(p?.dosyalar) || !Array.isArray(p.arka_plan)) continue;
+      p.dosyalar.push(...p.arka_plan.filter(tasinir));
+      p.arka_plan = p.arka_plan.filter((y) => !tasinir(y));
+    }
+    durum.kapsam_notlari = [...(durum.kapsam_notlari ?? []),
+      `adı ya da türü yüzünden arka plandaydı, ama ürün kodu olduğu için incelendi: ${secilen.join(', ')} (${tasinan.length} dosya)`];
+    writeFileSync(dosyalarYolu, `${JSON.stringify(dosyalar, null, 2)}\n`);
+    writeFileSync(durumYolu, `${JSON.stringify(durum, null, 2)}\n`);
+  }
+  return { tasinan: tasinan.length, kaynak_sayi: dosyalar.kaynak.length };
 }
 
 // devam: raporlar/ altında durum.json'u okunan, `rapor` alanı boş ve rapor.md'si olmayan en yeni tur klasörü (ad sırası = zaman sırası; sayılar
@@ -497,7 +609,7 @@ function cli() {
   try {
     const a = argumanlar(process.argv.slice(2));
     const kok = kokBul();
-    const sonuc = a.komut === 'devam' ? devam(kok) : a.komut === 'denetle' ? denetle(kok, a.klasor) : baslat(kok, a);
+    const sonuc = a.komut === 'devam' ? devam(kok) : a.komut === 'urun' ? urun(kok, a.klasor, a.secilen) : a.komut === 'denetle' ? denetle(kok, a.klasor) : baslat(kok, a);
     process.stdout.write(`${JSON.stringify(sonuc)}\n`);
   } catch (e) {
     if (e instanceof CikisHatasi) {

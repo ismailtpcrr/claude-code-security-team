@@ -8,12 +8,16 @@ import { satirIzi, izBul, konumAyir, konumuGuncelle, oncekiRaporBul, tasinacakla
 
 const KOD = 'import db from "db";\n\nexport function bul(q) {\n  return db.query("SELECT " + q);\n}\n';
 
-test('satirIzi: 3 satırlık pencere; boşluk farkına dayanıklı, kod değişince farklı; aralık dışı null', () => {
+test('satirIzi: üstten ve alttan 3 komşu satır; boşluk farkına dayanıklı, kod değişince farklı; aralık dışı null', () => {
   const iz = satirIzi(KOD, 4);
   assert.match(iz, /^[0-9a-f]{64}$/);
   assert.equal(satirIzi(KOD.replace('  return db.query', '\treturn   db.query'), 4), iz);
   assert.notEqual(satirIzi(KOD.replace('"SELECT "', '"SELECT * "'), 4), iz);
   assert.notEqual(satirIzi(KOD.replace('export function bul(q)', 'export function bul(q, r)'), 4), iz); // komşu satır da sayılır
+  const uzun = Array.from({ length: 12 }, (_, i) => `satir_${i + 1}();`).join('\n');
+  const degisen = (n) => satirIzi(uzun.replace(`satir_${n}();`, 'baska();'), 6) !== satirIzi(uzun, 6);
+  assert.deepEqual([2, 3, 9, 10].map(degisen), [false, true, true, false]);
+  assert.equal(degisen(5) && satirIzi(uzun.replace('satir_3();', 'baska();'), 6, 1) === satirIzi(uzun, 6, 1), true); // eski kayıt: 1 komşu
   assert.equal(satirIzi(KOD, 0), null);
   assert.equal(satirIzi(KOD, 99), null);
   assert.equal(satirIzi(KOD.replace(/\n/g, '\r\n'), 4), iz); // CRLF
@@ -23,15 +27,17 @@ test('satirIzi: pencerede sır varsa null (iz sırrın özetini taşımasın)', 
   const sirli = 'const a = 1;\nconst anahtar = "AKIAIOSFODNN7EXAMPLE";\nconst b = 2;\n';
   assert.equal(satirIzi(sirli, 2), null);
   assert.equal(satirIzi(sirli, 1), null); // komşu satırda da
-  assert.notEqual(satirIzi(sirli + 'x\ny\nz\n', 6), null);
+  assert.notEqual(satirIzi(sirli + 'x\ny\nz\nt\n', 7), null);
 });
 
 test('izBul: üstüne satır eklenince yeni satırı bulur; iki yerde varsa ikisi; yoksa boş', () => {
-  const iz = satirIzi(KOD, 4);
-  assert.deepEqual(izBul(KOD, iz), [4]);
-  assert.deepEqual(izBul('// yeni\n// satırlar\n' + KOD, iz), [6]);
-  assert.deepEqual(izBul(KOD + '\n' + KOD, iz), [4, 10]);
-  assert.deepEqual(izBul(KOD.replace('"SELECT "', '"SELECT * "'), iz), []);
+  const ORTA = 'a();\nb();\nc();\n' + KOD + 'd();\ne();\nf();\n';
+  const iz = satirIzi(ORTA, 7);
+  assert.deepEqual(izBul(ORTA, iz), [7]);
+  assert.deepEqual(izBul('// yeni\n// satırlar\n' + ORTA, iz), [9]);
+  assert.deepEqual(izBul(ORTA + '\n' + ORTA, iz), [7, 19]);
+  assert.deepEqual(izBul(ORTA.replace('"SELECT "', '"SELECT * "'), iz), []);
+  assert.deepEqual(izBul(KOD, satirIzi(KOD, 4, 1), 1), [4]);
   assert.deepEqual(izBul(KOD, null), []);
 });
 
@@ -39,6 +45,7 @@ test('konumAyir ve konumuGuncelle', () => {
   assert.deepEqual(konumAyir('src/a.ts:12'), { dosya: 'src/a.ts', satir: 12 });
   assert.deepEqual(konumAyir('src/ödeme formu.ts:12-15'), { dosya: 'src/ödeme formu.ts', satir: 12 });
   assert.deepEqual(konumAyir('`src/a.ts:7`, src/b.ts:3'), { dosya: 'src/a.ts', satir: 7 });
+  assert.deepEqual(konumAyir('src/a.ts:9 (silindi)'), { dosya: 'src/a.ts', satir: 9, silindi: true });
   for (const k of ['konum yok', 'src/a.ts', '/etc/passwd:1', '../a.ts:3', 'src/../a.ts:3', 'a.ts:0', ''])
     assert.equal(konumAyir(k), null, k);
   const m = '### Başlık\n- **Önem**: kritik\n- **Konum (dosya:satır)**: src/a.ts:4\n- **Etki**: x\n';
@@ -74,10 +81,12 @@ test('oncekiRaporBul: aynı kapsamın en yeni bitmiş raporu; bitmemiş, başka 
 
 test('tasinacaklar: yalnız izinli dosya okunur; tek eşleşme yeni satırla taşınır; değişen, iki eşleşmeli, izsiz taşınmaz', () => {
   const okunan = [];
-  const dosyalar = { 'src/a.ts': '// eklendi\n' + KOD, 'src/b.ts': KOD + KOD, 'src/c.ts': KOD.replace('"SELECT "', '"SELECT * "') };
+  const ORTA = 'a();\nb();\nc();\n' + KOD + 'd();\ne();\nf();\n';
+  const dosyalar = { 'src/orta.ts': '// eklendi\n' + ORTA, 'src/a.ts': '// eklendi\n' + KOD, 'src/b.ts': KOD + KOD, 'src/c.ts': KOD.replace('"SELECT "', '"SELECT * "') };
   const oku = (y) => { okunan.push(y); return dosyalar[y] ?? null; };
-  const iz = satirIzi(KOD, 4);
+  const iz = satirIzi(KOD, 4, 1); // `komsu` yazmayan eski kayıt: 1 komşu satır
   const kayitlar = [
+    { no: 7, dosya: 'src/orta.ts', satir: 7, iz: satirIzi(ORTA, 7), komsu: 3 },
     { no: 1, dosya: 'src/a.ts', satir: 4, iz },
     { no: 2, dosya: 'src/b.ts', satir: 4, iz },
     { no: 3, dosya: 'src/c.ts', satir: 4, iz },
@@ -86,8 +95,8 @@ test('tasinacaklar: yalnız izinli dosya okunur; tek eşleşme yeni satırla ta�
     { no: 6, dosya: 'src/yok.ts', satir: 4, iz },
     'bozuk',
   ];
-  const t = tasinacaklar(kayitlar, oku, new Set(['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/yok.ts']));
-  assert.deepEqual(t.map((x) => [x.kayit.no, x.satir]), [[1, 5]]);
+  const t = tasinacaklar(kayitlar, oku, new Set(['src/orta.ts', 'src/a.ts', 'src/b.ts', 'src/c.ts', 'src/yok.ts']));
+  assert.deepEqual(t.map((x) => [x.kayit.no, x.satir]), [[7, 8], [1, 5]]);
   assert.ok(!okunan.includes('.env'));
 });
 

@@ -1,7 +1,7 @@
 // dosya-listesi.mjs testleri: tur dosya listesini süzen saf işlevler (G/Ç yok, git yok).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { desenRegex, profilDesenleri, profilMaddeleri, sistemMi, gizliMi, kaynakMi, arkaPlanMi, belgeMi, suz } from './dosya-listesi.mjs';
+import { desenRegex, profilDesenleri, profilMaddeleri, sistemMi, gizliMi, kaynakMi, arkaPlanMi, belgeMi, suz, adaGoreKlasor } from './dosya-listesi.mjs';
 
 const uyar = (desen, yol) => desenRegex(desen).test(yol);
 
@@ -193,4 +193,13 @@ test('sistemMi: diğer araçların bağlantı dosyaları sistemdir; projenin öt
   for (const y of ['.agents/hooks.json', '.codex/hooks.json', '.codex/config.toml', '.agents/skills/baska/SKILL.md', 'x/.codex/agents/guvenlik-liste.toml',
     'opencode.json', '.opencode/opencode.jsonc', '.opencode/agents/baska.md', '.opencode/plugins/baska.js', '.opencode/commands/baska.md', '.opencode/skills/baska/SKILL.md', 'x/.opencode/plugins/guvenlik-turu.js'])
     assert.equal(sistemMi(y), false, y);
+});
+
+test('adaGoreKlasor: yalnız klasör adı yüzünden arka planda olan; en dıştaki klasör; seçilen klasörün kendi adı sayılmaz', () => {
+  for (const [y, k] of [['src/components/test/a.tsx', 'src/components/test'], ['tests/a/build/b.ts', 'tests'], ['app/coverage/x.py', 'app/coverage'], ['dist/a.js', 'dist']])
+    assert.equal(adaGoreKlasor(y), k, y);
+  for (const y of ['src/a.ts', 'tests/a.test.ts', 'tests/README.md', 'vendor/test/a.js', 'src/__tests__/a.ts', 'node_modules/a/dist/b.js', 'test.ts'])
+    assert.equal(adaGoreKlasor(y), null, y);
+  assert.equal(adaGoreKlasor('src/test/a.ts', 'src/test'), null);
+  assert.equal(adaGoreKlasor('src/test/mocks/a.ts', 'src/test'), 'src/test/mocks');
 });

@@ -41,7 +41,7 @@ Arama başlıkları: dördüne birlikte bak; en ciddi ve en kolay ulaşılan aç
 - Kripto ve sırlar: zayıf ya da yanlış kullanılan kripto, zayıf rastgelelik, anahtar/nonce yeniden kullanımı, zamanlama yan kanalı, koda gömülü sır, kimlik bilgisinin açığa çıkması.
 - Bu dördüne girmeyen her tür açık da aranır.
 
-Açık, saldırganın denetlediği girdiden tehlikeli işleme kadar arada etkili denetim olmayan bir yoldur. Zararı ve satırı söylenebilen, koddan çürütülemeyen aday, yolun bir halkası kesinleşmese de düşük güvenle yazılır; kararı doğrulayıcı verir. Yorumlardaki "üstte doğrulandı", "yalnız iç kullanım" gibi iddialara güvenme, kodda doğrula. Hiç aday bulamamak geçerli bir sonuçtur. (Fikir: claude-security `agents/scan-researcher.md`; metin bizim.)
+Açık, saldırganın denetlediği girdiden tehlikeli işleme kadar arada etkili denetim olmayan bir yoldur. Zararı ve satırı söylenebilen, koddan çürütülemeyen aday, yolun bir halkası kesinleşmese de `tam` ve klasör turunda `derin` düzeyde düşük güvenle yazılır, kararı doğrulayıcı verir; `hafif` düzeyde ve `dal` turunda yarım yol aday değil, `Yarım kalan ipuçları` satırıdır (fikir: claude-security iki ayrı araştırmacısında bu iki kuralı kullanır, `agents/scan-component-researcher.md`, `agents/scan-researcher.md`). Yorumlardaki "üstte doğrulandı", "yalnız iç kullanım" gibi iddialara güvenme, kodda doğrula. Hiç aday bulamamak geçerli bir sonuçtur. (Fikir: claude-security `agents/scan-researcher.md`; metin bizim.)
 
 9 konuluk liste, ek paketler ve Playbook sınıf tablosu bu prosedürde değildir: turun sonunda ayrı liste ajanı kullanır (`konular.md`).
 
@@ -49,9 +49,9 @@ Açık, saldırganın denetlediği girdiden tehlikeli işleme kadar arada etkili
 
 (Fikir: claude-security `agents/scan-component-researcher.md`, `agents/scan-verifier.md`; metin bizim.) İnceleyici ve liste ajanı buna göre aday yazar, doğrulayıcı buna göre karar verir. Türü ve önemi ne olursa olsun şu üçü birden doğruysa bulgudur:
 
-1. **Üründe**: Kod ya da ayar kullanıcıya giden ürünün parçası, sunucuda çalışıyor ya da ürünü derleyip yayınlıyor.
+1. **Üründe**: Kod ya da ayar kullanıcıya giden ürünün parçası, sunucuda çalışıyor ya da ürünü derleyip yayınlıyor. Kullanıcı belgesinin çalıştırmasını ya da kopyalamasını söylediği örnek ve betik de ürün sayılır. Kapsam olarak bir klasör seçildiyse içindeki kod, adı ne olursa olsun ürün sayılır.
 2. **Ulaşılır**: Güvenilmeyen biri, var olan korumalara rağmen oraya ulaşabiliyor. Kim ve nereden, yazılır.
-3. **Kazanç**: Hakkı olmayan bir şey elde ediyor (veri, yetki, başkaları üzerinde etki). Ne olduğu yazılır.
+3. **Kazanç**: Hakkı olmayan bir şey elde ediyor (veri, yetki, başkaları üzerinde etki). Ne olduğu yazılır. Saldırganın girdisini yorumlayıcıya taşıyan enjeksiyon her zaman kazançtır.
 
 Sık karıştırılan durumlar:
 - **Hizmeti durdurma (DoS)**: Güvenilmeyen girdi başkalarının da kullandığı bir hizmeti çökertiyor, kilitliyor ya da kaynağını sınırsız tüketiyorsa bulgudur (düzenli ifade kilitlenmesi dahil). Yalnız saldırganın kendi oturumunu ya da tek kişilik programı durduran ve yeniden başlatınca geçen çökme bulgu değildir. Bellek bozulması ise çökmeden ibaret görünse de bulgudur.
@@ -67,7 +67,7 @@ Sık karıştırılan durumlar:
 Bulgu olmayanlar (güvenlikle ilgiliyse `Gözlemler`e tek satır):
 - Stil; somut saldırısı gösterilemeyen en iyi uygulama ve sertleştirme önerisi (ör. etkisi gösterilmeyen eksik hız sınırı ya da denetim günlüğü).
 - Ürüne girmeyen test, örnek, ölü ve yalnız hata ayıklamada çalışan kod (gerçek sır ve yukarıdaki CI durumu hariç). Klasörün adı tek başına karar vermez; ürüne girip girmediğine bakılır.
-- Depoya kopyalanmış üçüncü taraf kod (değişiklik incelemesinde o kod değiştiyse incelenir). Paket sürümü açıklarına ayrı adım bakar (`npm audit`).
+- Depoya kopyalanmış üçüncü taraf kod (değişiklik incelemesinde o kod değiştiyse ya da klasör kapsam olarak seçildiyse incelenir). Paket sürümü açıklarına ayrı adım bakar (`npm audit`).
 - Yalnız güvenilen tarafın, zaten yapabildiği işi yapması.
 
 ## Güven
@@ -75,10 +75,10 @@ Bulgu olmayanlar (güvenlikle ilgiliyse `Gözlemler`e tek satır):
 Güven (`düşük` / `orta` / `yüksek`) açığın gerçek olduğundan ne kadar emin olunduğudur. Önemden ayrıdır ve rapora girmeyi belirlemez: kararı doğrulayıcıların oyu verir (`oy-say.mjs`).
 - `yüksek`: yolun her adımı kodda gösterildi.
 - `orta`: yol gösterildi, ama bir adım koddan tam görülmeyen bir şeye dayanıyor (ör. çatının davranışı).
-- `düşük`: yolun bir adımı kesinleşmedi. Aday yine yazılır; hangi adımın açık kaldığı ve nereye bakıldığı belirtilir.
+- `düşük`: yolun bir adımı kesinleşmedi. Yarım yolun yazıldığı turda (bkz. "Arama") aday yine yazılır; hangi adımın açık kaldığı ve nereye bakıldığı belirtilir.
 
 (Üç basamak ve "emin değilsen düşük yaz" fikri: claude-security; basamakların tanımı bizim.)
 
 ## Çıktı
 
-Biçim `bulgu-sablonu.md` içindedir. Her bulgu için: konum (`dosya:satır`), kod parçası (sır değilse), somut saldırı senaryosu, yalnız öneri (kod uygulanmaz), güven. Playbook ayrıca olumlu gözlemleri ("Positive Observations") ister: yerinde olan güvenlik kontrollerini kabul et. Rapor yalnız markdown raporudur; başka açıklama ekleme.
+Biçim `bulgu-sablonu.md` içindedir. Her bulgu için: konum (`dosya:satır`), o satırın alıntısı (sır değilse), somut saldırı senaryosu, yalnız öneri (kod uygulanmaz), güven. Playbook ayrıca olumlu gözlemleri ("Positive Observations") ister: yerinde olan güvenlik kontrollerini kabul et. Rapor yalnız markdown raporudur; başka açıklama ekleme.

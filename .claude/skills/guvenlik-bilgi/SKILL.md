@@ -26,7 +26,7 @@ Bir konu veya paket maddesi atlanıyorsa gerekçesi yazılır: "uygulanmaz, çü
 
 ## Önem ve güven
 
-- Önem tam şu üç değerden biri: `kritik` / `önemli` / `küçük`.
+- Önem tam şu dört değerden biri: `kritik` / `ciddi` / `önemli` / `küçük`.
 - Güven `düşük` / `orta` / `yüksek`; rapora girmeyi doğrulayıcı oyları belirler.
 - Bir bulgunun `Kaynak (kimlikler)` alanı: en belirgin tek CWE + varsa diğer kimlikler (Top 10, paket kimliği; liste ajanının adayında konu numarası; ör. `CWE-639 · A01:2025` ya da `CWE-639 · Konu 1 · API1:2023`).
 - Neyin bulgu sayıldığı `reference/inceleme-proseduru.md` "Bulgu sayılır mı" bölümündedir; sayılmayanlar `Gözlemler`'e yazılır.
@@ -40,10 +40,10 @@ Bir konu veya paket maddesi atlanıyorsa gerekçesi yazılır: "uygulanmaz, çü
 | `reference/inceleme-proseduru.md` | İncelemeye başlarken (bağlam, arama, bulgu sayılır mı, güven) |
 | `reference/bulgu-sablonu.md` | Bulgu ve rapor yazarken (alanlar, rapor bölümleri, sabit değerler) |
 | `reference/konular.md` | Liste ajanında (son liste: 9 konu, aranacaklar, ek paketler); tanıcıda paket seçerken (ek paket tablosu) |
-| `reference/standartlar/api-top10-2023.md`, `llm-top10-2025.md`, `agentic-top10.md`, `masvs-2.md`, `cicd-top10.md`, `cwe-top25-2025.md` | Liste ajanında, ek paket tetiklendiğinde (`konular.md` tablosu); ayrıca bulguya kimlik eklerken |
-| `reference/standartlar/top10-2025.md` | Bulguya Top 10 kimliği eklerken |
+| `reference/standartlar/api-top10-2023.md`, `llm-top10-2025.md`, `agentic-top10.md`, `masvs-2.md`, `cicd-top10.md`, `cwe-top25-2025.md` | Liste ajanında, ek paket tetiklendiğinde (`konular.md` tablosu) ve o adaya paket kimliği eklerken; öteki ajanlar okumaz |
+| `reference/standartlar/top10-2025.md` | Bulguya Top 10 kimliği eklerken (inceleyici de okuyabilir) |
 | `reference/kaynaklar.md` | Kaynak, sürüm veya lisans sorulduğunda |
 
 ## Çıktı
 
-Bulgu ve rapor `reference/bulgu-sablonu.md` biçiminde yazılır. Alanlar: Başlık, Önem, Güven, Konum (dosya:satır), Kaynak (kimlikler), Kanıt (veri akışı), Kötüye kullanım adımları, Ön koşullar, Etki, Öneri (uygulanmaz; yalnız öneri). Rapor bölümleri: Özet, Bulgular, Kapsam, Gözlemler, İyi olanlar, Elle kontrol listesi.
+Bulgu ve rapor `reference/bulgu-sablonu.md` biçiminde yazılır. Alanlar: Başlık, Önem, Güven, Konum (dosya:satır), Alıntı, Kaynak (kimlikler), Kanıt (veri akışı), Kötüye kullanım adımları, Ön koşullar, Etki, Öneri (uygulanmaz; yalnız öneri). Rapor bölümleri: Özet, Bulgular, Araç kayıtları, Kapsam, Gözlemler, İyi olanlar, Elle kontrol listesi.

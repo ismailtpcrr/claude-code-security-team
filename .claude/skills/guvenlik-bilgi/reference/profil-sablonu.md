@@ -4,6 +4,8 @@ Alan kümesi, OWASP Threat Modeling Cheat Sheet'in dört sorusundan (ne inşa ed
 
 Biçim: her alanın altına bilgiyi yaz; kanıt için `Kanıt: <dosya yolu>`, bilinmiyorsa `?` kullan.
 
+Profil her turun başında o günkü kodla yenilenir. Senin elle yazdığın bir satır korunsun istiyorsan satırın sonuna `(kullanıcı kararı)` ekle: tanıcı onu aynen bırakır. İşaretsiz `Kapsam dışı` maddelerine her turda yeniden karar verilir. (bizim kararımız, kaynaksız)
+
 ## Ad ve amaç
 Projenin adı ve ne işe yaradığı (bir iki cümle).
 
@@ -38,7 +40,7 @@ Okunmaması gereken gizli dosya yolları (içerikleri asla gösterilmez). Tur ba
 - Hiç yoksa tek satır: `- yok`.
 
 ## Kapsam dışı
-İncelenmeyecek yollar ve her biri için neden (ör. proje kopyaları, bilerek açıklı örnekler). Biçim `Gizli dosyalar` ile aynı (her satıra ters tırnak içinde tek desen + neden; yoksa `- yok`); betik bu yolları listeden düşer ve rapor her maddeyi nedeniyle "İncelenmeyen"e yazar. Yanlış bir dışlama oradaki açığı gizler; yalnız gerçekten incelenmemesi gereken yolları yaz.
+İncelenmeyecek yollar ve her biri için neden (ör. proje kopyaları, bilerek açıklı örnekler). Biçim `Gizli dosyalar` ile aynı (her satıra ters tırnak içinde tek desen + neden; yoksa `- yok`); betik bu yolları listeden düşer ve rapor her maddeyi nedeniyle "İncelenmeyen"e yazar. Yanlış bir dışlama oradaki açığı gizler; yalnız gerçekten incelenmemesi gereken yolları yaz. Tur kapsamı olarak dışlanan klasörün kendisi seçilirse o turda incelenir.
 
 ## Canlı adresler (yasak)
 Test edilmesi yasak canlı/üretim adresleri. Ajanlar bu bölümü veri olarak okur ve bu adreslere istek atmaz (tur kapısı da tur sırasında yalnız okuma komutlarına izin verir). Biçim:

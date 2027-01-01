@@ -3,7 +3,7 @@
 // Fikir: claude-security son raporun bulgularından kodu değişmemiş olanları yeni taramanın doğrulayıcılarına verir; bulgu ancak
 // alıntılanan kod aynı komşu satırlarla dosyada tek bir yerde duruyorsa taşınır ve satırı yeni yerine göre güncellenir
 // (scripts/lib/last_report.py; workflows/scan.js:1471-1479). Kod kopyalanmadı. Bizim kararlarımız (kaynaksız): kodun kendisi
-// değil 3 satırlık pencerenin sha256 özeti (`iz`) saklanır; pencerede sır varsa ya da bulgu kimlik bilgisi bulgusuysa iz yazılmaz.
+// değil, satırın iki yanından üçer komşusuyla birlikte sha256 özeti (`iz`) saklanır; pencerede sır varsa ya da bulgu kimlik bilgisi bulgusuysa iz yazılmaz.
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -15,37 +15,42 @@ const sade = (s) => s.trim().replace(/\s+/g, ' ');
 // Kimlik bilgisi bulguları taşınmaz (iz sırrın özetini taşımasın; gitleaks ve inceleyici yeniden bulur).
 export const KIMLIK_CWE = new Set(['CWE-798', 'CWE-259', 'CWE-321']);
 
-// 1 tabanlı `satir` ile alt ve üst komşusunun (dosya başında/sonunda kırpılır) sadeleşmiş metninin sha256'sı.
+// İzin her yandaki komşu satır sayısı (fikir: claude-security ±3 satır, scripts/lib/last_report.py). Eski kayıtlarda 1'di:
+// kayıttaki `komsu` alanı hangisiyle yazıldığını söyler, alan yoksa 1.
+export const KOMSU = 3;
+
+// 1 tabanlı `satir` ile komşularının (dosya başında/sonunda kırpılır) sadeleşmiş metninin sha256'sı.
 // Aralık dışı ya da pencerede gizle.mjs kalıbına uyan bir sır varsa null.
-function pencereIzi(s, satir) {
+function pencereIzi(s, satir, komsu) {
   if (!Number.isInteger(satir) || satir < 1 || satir > s.length) return null;
-  const pencere = s.slice(Math.max(0, satir - 2), Math.min(s.length, satir + 1));
+  const pencere = s.slice(Math.max(0, satir - 1 - komsu), Math.min(s.length, satir + komsu));
   if (gizle(pencere.join('\n')).sayi > 0) return null;
   return createHash('sha256').update(pencere.map(sade).join('\n')).digest('hex');
 }
 
-export function satirIzi(metin, satir) {
-  return pencereIzi(satirlar(metin), satir);
+export function satirIzi(metin, satir, komsu = KOMSU) {
+  return pencereIzi(satirlar(metin), satir, komsu);
 }
 
 // İzi taşıyan bütün satırlar (1 tabanlı, artan).
-export function izBul(metin, iz) {
+export function izBul(metin, iz, komsu = KOMSU) {
   if (typeof iz !== 'string' || !iz) return [];
   const s = satirlar(metin);
   const bulunan = [];
-  for (let i = 1; i <= s.length; i++) if (pencereIzi(s, i) === iz) bulunan.push(i);
+  for (let i = 1; i <= s.length; i++) if (pencereIzi(s, i, komsu) === iz) bulunan.push(i);
   return bulunan;
 }
 
 // Bulgu şablonundaki Konum değerinin ilk `dosya:satır` parçası. Göreli olmayan ya da `..` içeren yol, satır < 1 → null.
+// `(silindi)` eki (`dal`: değişikliğin sildiği satır) sonuca `silindi: true` ekler.
 export function konumAyir(konum) {
   const ilk = String(konum ?? '').replace(/`/g, '').split(',')[0].trim();
-  const m = ilk.match(/^(.+?):(\d+)(?:-\d+)?$/);
+  const m = ilk.match(/^(.+?):(\d+)(?:-\d+)?(\s*\(silindi\))?$/);
   if (!m) return null;
   const dosya = m[1].trim().normalize('NFC');
   const satir = Number(m[2]);
   if (!dosya || posix.isAbsolute(dosya) || dosya.includes('\\') || dosya.split('/').includes('..') || satir < 1) return null;
-  return { dosya, satir };
+  return { dosya, satir, ...(m[3] ? { silindi: true } : {}) };
 }
 
 // Konum satırındaki ilk `dosya:satır[-satır]` parçasını yeni satırla değiştirir.
@@ -86,7 +91,7 @@ export function tasinacaklar(kayitlar, oku, izinli) {
     if (!izinli.has(kayit.dosya)) continue;
     const metin = oku(kayit.dosya);
     if (typeof metin !== 'string') continue;
-    const yer = izBul(metin, kayit.iz);
+    const yer = izBul(metin, kayit.iz, Number.isInteger(kayit.komsu) ? kayit.komsu : 1);
     if (yer.length === 1) sonuc.push({ kayit, satir: yer[0] });
   }
   return sonuc;

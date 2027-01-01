@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { turAdi, agacOzeti, turKlasoruAc } from './baslat.mjs';
+import { turAdi, agacOzeti, turKlasoruAc, turBicimi, degisiklikGruplari } from './baslat.mjs';
 import { satirIzi } from './onceki.mjs';
 
 const BETIK = fileURLToPath(new URL('./baslat.mjs', import.meta.url));
@@ -82,14 +82,15 @@ test('tam: Türkçe ve boşluklu ad aynen; izlenmeyen .env listede ve çıktıda
   assert.equal(r.kod, 0, r.stderr);
   assert.match(r.json.klasor, /^\.claude\/guvenlik\/raporlar\/\d{4}-\d{2}-\d{2}-\d{4}-tam$/);
   const d = oku(kok, r.json.klasor, 'dosyalar.json');
-  assert.deepEqual(Object.keys(d), ['kaynak', 'arka_plan', 'yeni', 'silinen', 'silinen_kaynak', 'dusulen', 'paket_klasorleri', 'kapsam_disi_maddeleri', 'gecmis_duzeltmeler']);
+  assert.deepEqual(Object.keys(d), ['kaynak', 'arka_plan', 'yeni', 'silinen', 'ada_gore_klasorler', 'silinen_kaynak', 'dusulen', 'paket_klasorleri', 'kapsam_disi_maddeleri', 'gecmis_duzeltmeler', 'kayitli_gizli']);
   assert.deepEqual(d.kapsam_disi_maddeleri, ['`ornekler/` — bilerek açıklı']); // gizli dosya maddeleri yazılmaz
   assert.deepEqual(d.kaynak, ['src/a.ts', 'src/ödeme/ödeme formu.ts', 'src/yeni dosya ğ.ts']);
   assert.deepEqual(d.arka_plan, ['src/a.test.ts']);
   assert.deepEqual(d.yeni, ['src/yeni dosya ğ.ts']);
   assert.deepEqual(d.silinen, []);
   assert.deepEqual(d.dusulen, { sistem: 1, gizli: 2, kapsam_disi: 1, kaynak_degil: 1 });
-  assert.deepEqual(r.json, { klasor: r.json.klasor, kaynak_sayi: 3, arka_plan_sayi: 1, yeni_sayi: 1, silinen_sayi: 0, silinen_kaynak_sayi: 0, dusulen: d.dusulen, onceki_sayi: 0 });
+  assert.deepEqual(r.json, { klasor: r.json.klasor, kaynak_sayi: 3, arka_plan_sayi: 1, yeni_sayi: 1, silinen_sayi: 0, silinen_kaynak_sayi: 0, dusulen: d.dusulen, onceki_sayi: 0,
+    ana_dal: null, bicim: 'tek', parca_sayi: 1, kayitli_gizli_sayi: 0 });
 
   const turDosyalari = readdirSync(join(kok, r.json.klasor)).sort();
   assert.deepEqual(turDosyalari, ['.gitignore', 'dosyalar.json', 'durum.json']);
@@ -108,7 +109,7 @@ test('tam: durum.json iskeleti', (t) => {
   const r = calistir(kok, 'tam', 'derin');
   assert.equal(r.kod, 0, r.stderr);
   const s = oku(kok, r.json.klasor, 'durum.json');
-  assert.deepEqual(Object.keys(s), ['tarih', 'saat', 'kapsam', 'seviye', 'ana_dal', 'commit', 'kaydedilmemis', 'agac_ozeti', 'harita', 'baglam_kisaltildi',
+  assert.deepEqual(Object.keys(s), ['tarih', 'saat', 'kapsam', 'seviye', 'bicim', 'ana_dal', 'commit', 'kaydedilmemis', 'agac_ozeti', 'harita', 'baglam_kisaltildi',
     'parcalar', 'isler', 'onceki', 'adaylar', 'liste', 'kok_nedenler', 'kapsam_notlari', 'rapor']);
   assert.match(s.tarih, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(s.saat, /^\d{2}:\d{2}$/);
@@ -119,7 +120,7 @@ test('tam: durum.json iskeleti', (t) => {
   assert.equal(s.commit, git(kok, 'rev-parse', 'HEAD').trim());
   assert.match(s.agac_ozeti, /^[0-9a-f]{64}$/);
   assert.deepEqual({ ...s, tarih: 0, saat: 0, commit: 0, agac_ozeti: 0 }, {
-    tarih: 0, saat: 0, kapsam: 'tam', seviye: 'derin', ana_dal: null, commit: 0, kaydedilmemis: false, agac_ozeti: 0, harita: null, baglam_kisaltildi: false,
+    tarih: 0, saat: 0, kapsam: 'tam', seviye: 'derin', bicim: 'harita', ana_dal: null, commit: 0, kaydedilmemis: false, agac_ozeti: 0, harita: null, baglam_kisaltildi: false,
     parcalar: [], isler: [], onceki: null, adaylar: [], liste: null, kok_nedenler: null, kapsam_notlari: [], rapor: null,
   });
 });
@@ -251,6 +252,18 @@ test('dal: ana dal origin/HEAD\'den bulunur; argümanla verilebilir', (t) => {
   assert.equal(r.kod, 0, r.stderr);
   assert.equal(oku(kok, r.json.klasor, 'durum.json').ana_dal, 'origin/ana');
   assert.deepEqual(oku(kok, r.json.klasor, 'dosyalar.json').kaynak, ['b.ts']);
+
+  // Dalın izlediği uzak dal (kendi itilmiş kopyası değil) önce gelir; kendi kopyasıysa atlanır (CS: change_base.py sırası).
+  git(kok, 'remote', 'add', 'origin', 'https://ornek.invalid/x.git');
+  git(kok, 'update-ref', 'refs/remotes/origin/develop', ilk);
+  git(kok, 'config', 'branch.gelistirme.remote', 'origin');
+  git(kok, 'config', 'branch.gelistirme.merge', 'refs/heads/develop');
+  git(kok, 'config', 'push.default', 'current');
+  const ust = calistir(kok, 'dal', 'hafif');
+  assert.deepEqual([ust.kod, ust.json?.ana_dal], [0, 'origin/develop'], ust.stderr);
+  git(kok, 'update-ref', 'refs/remotes/origin/gelistirme', git(kok, 'rev-parse', 'HEAD').trim());
+  git(kok, 'config', 'branch.gelistirme.merge', 'refs/heads/gelistirme');
+  assert.equal(calistir(kok, 'dal', 'hafif').json.ana_dal, 'origin/ana');
 
   git(kok, 'branch', 'eski', ilk);
   const r2 = calistir(kok, 'dal', 'derin', 'eski');
@@ -472,7 +485,7 @@ test('tam: projenin .claude/ dosyaları kaynak, bizimkiler düşülür; belgeler
 });
 
 // --- Aşama 3: önceki raporun kodu değişmemiş bulguları ---
-const KAYNAK = Array.from({ length: 10 }, (_, i) => `islem_${i + 1}();`).join('\n') + '\n';
+const KAYNAK = Array.from({ length: 20 }, (_, i) => `islem_${i + 1}();`).join('\n') + '\n';
 // Biten bir turu taklit eder: rapor.md, bulgular.json ve durum.json `rapor`.
 function bitir(kok, klasor, kayitlar) {
   writeFileSync(join(kok, klasor, 'rapor.md'), '# Rapor\n');
@@ -482,7 +495,7 @@ function bitir(kok, klasor, kayitlar) {
   writeFileSync(join(kok, klasor, 'durum.json'), JSON.stringify(d));
 }
 const kayit = (no, dosya, satir, kaynak, onem = 'önemli') => ({
-  no, baslik: `B${no}`, dosya, satir, cwe: 'CWE-89', onem, guven: 'yüksek', iz: satirIzi(kaynak, satir),
+  no, baslik: `B${no}`, dosya, satir, cwe: 'CWE-89', onem, guven: 'yüksek', iz: satirIzi(kaynak, satir), komsu: 3,
   metin: `### B${no}\nAçıklama.\n\n- **Önem**: ${onem}\n- **Güven**: yüksek\n- **Konum (dosya:satır)**: ${dosya}:${satir}\n- **Kaynak (kimlikler)**: CWE-89`,
 });
 
@@ -494,8 +507,8 @@ test('tam: önceki tam raporun kodu değişmeyen bulgusu yeni satırıyla taşı
   const r1 = calistir(kok, 'tam', 'hafif');
   assert.equal(r1.json.onceki_sayi, 0);
   assert.equal(oku(kok, r1.json.klasor, 'durum.json').onceki, null);
-  bitir(kok, r1.json.klasor, [kayit(1, 'src/a.ts', 4, KAYNAK), kayit(2, 'src/b.ts', 4, KAYNAK), kayit(3, 'src/a.ts', 8, KAYNAK, 'kritik')]);
-  yaz(kok, 'src/a.ts', '// yeni\n// iki\n' + KAYNAK.replace('islem_8();', 'islem_8(guvenli);')); // a:4 → 6 kalır; a:8 değişti
+  bitir(kok, r1.json.klasor, [kayit(1, 'src/a.ts', 4, KAYNAK), kayit(2, 'src/b.ts', 4, KAYNAK), kayit(3, 'src/a.ts', 14, KAYNAK, 'kritik')]);
+  yaz(kok, 'src/a.ts', '// yeni\n// iki\n' + KAYNAK.replace('islem_14();', 'islem_14(guvenli);')); // a:4 → 6 kalır; a:14 değişti
   yaz(kok, 'src/b.ts', KAYNAK.replace('islem_4();', 'duzeltildi();')); // b:4 değişti
   const r2 = calistir(kok, 'tam', 'derin');
   assert.equal(r2.kod, 0, r2.stderr);
@@ -638,4 +651,116 @@ test('dal: değişen belge yalnız satır aralığıyla; kaydedilmemiş değişi
   assert.match(s.kapsam_notlari.join(), /alt modül incelenmedi.*modul\/x/);
   const tam = calistir(kok, 'tam', 'hafif');
   assert.deepEqual(oku(kok, tam.json.klasor, 'dosyalar.json').kaynak, ['a.ts']);
+});
+
+test('adı test olan klasör: betik yalnız gösterir; `urun` ile kaynağa geçer, dosya deseni ve başka klasör geçmez', (t) => {
+  const kok = depo(t);
+  for (const y of ['src/a.ts', 'src/components/test/Ekran.tsx', 'src/components/test/Ekran.test.tsx', 'src/components/test/notlar.md', 'tests/a.ts',
+    'src/__tests__/b.ts', 'vendor/x.js']) yaz(kok, y);
+  commit(kok);
+  const { klasor } = calistir(kok, 'tam', 'derin').json;
+  const d = oku(kok, klasor, 'dosyalar.json');
+  assert.deepEqual(d.kaynak.filter((y) => y.startsWith('src/')), ['src/a.ts']);
+  assert.deepEqual(d.ada_gore_klasorler, [{ klasor: 'src/components/test', dosya_sayisi: 1 }, { klasor: 'tests', dosya_sayisi: 1 }]);
+
+  for (const kotu of ['src', 'vendor', 'src/components', '../x', 'src/__tests__']) assert.equal(calistir(kok, 'urun', klasor, kotu).kod, 2, kotu);
+  assert.equal(calistir(kok, 'urun', 'src', 'tests').kod, 2);
+  assert.deepEqual(oku(kok, klasor, 'dosyalar.json'), d, 'reddedilen çağrı bir şey yazmaz');
+
+  const r = calistir(kok, 'urun', klasor, 'src/components/test/');
+  assert.deepEqual(r.json, { tasinan: 1, kaynak_sayi: d.kaynak.length + 1 }, r.stderr);
+  const s = oku(kok, klasor, 'dosyalar.json');
+  assert.ok(s.kaynak.includes('src/components/test/Ekran.tsx') && !s.arka_plan.includes('src/components/test/Ekran.tsx'));
+  for (const y of ['src/components/test/Ekran.test.tsx', 'src/components/test/notlar.md', 'tests/a.ts']) assert.ok(s.arka_plan.includes(y), y);
+  assert.equal(calistir(kok, 'urun', klasor, 'src/components/test').json.tasinan, 0, 'ikinci kez bir şey değişmez');
+  const notlar = oku(kok, klasor, 'durum.json').kapsam_notlari;
+  assert.equal(notlar.length, 1);
+  assert.match(notlar[0], /src\/components\/test \(1 dosya\)/);
+  assert.equal(calistir(kok, 'denetle', klasor).json.ayni, true, 'tur sürdürülebilir');
+});
+
+const D = (kaynak, arka_plan = 0, silinen = 0) => {
+  const ad = (on, n) => Array.from({ length: n }, (_, i) => `${on}${String(i).padStart(3, '0')}.ts`);
+  return { kaynak: ad('k', kaynak), arka_plan: ad('a', arka_plan), silinen_kaynak: ad('s', silinen) };
+};
+
+test('turBicimi: dal derin grup, tam derin harita, küçük klasör ve hafif tek, boş kapsam null', () => {
+  const b = (kapsam, seviye, ...n) => turBicimi({ kapsam, seviye, ...D(...n) });
+  assert.deepEqual([b('dal', 'derin', 3), b('dal', 'hafif', 3), b('dal', 'derin', 0, 2), b('dal', 'derin', 0, 0, 1), b('dal', 'derin', 0)],
+    ['grup', 'tek', 'tek', 'grup', null]);
+  assert.deepEqual([b('tam', 'derin', 2), b('src', 'derin', 5), b('src', 'derin', 6), b('tam', 'hafif', 99)], ['harita', 'tek', 'harita', 'tek']);
+});
+
+test('degisiklikGruplari: 25 dosyalık gruplar, en çok 6; her dosya tam bir grupta, arka plan ve silinen dahil', () => {
+  for (const [n, grup] of [[[1], 1], [[25], 1], [[20, 5, 1], 2], [[150], 6], [[400], 6]]) {
+    const d = D(...n);
+    const g = degisiklikGruplari(d);
+    assert.equal(g.length, grup, JSON.stringify(n));
+    for (const [alan, liste] of [['dosyalar', d.kaynak], ['arka_plan', d.arka_plan], ['silinen', d.silinen_kaynak]])
+      assert.deepEqual(g.flatMap((x) => x[alan]).sort(), liste, alan);
+    assert.ok(g.every((x) => x.dosyalar.length + x.arka_plan.length + x.silinen.length > 0));
+  }
+});
+
+test('dal derin: gruplar durum.json\'da hazır, değişen test dosyası da grupta; `urun` dosyayı grupta da kaynağa geçirir', (t) => {
+  const kok = depo(t);
+  yaz(kok, 'src/a.ts');
+  yaz(kok, 'src/eski.ts');
+  commit(kok);
+  git(kok, 'checkout', '-q', '-b', 'ozellik');
+  yaz(kok, 'src/a.ts', 'yeni();\n');
+  yaz(kok, 'src/a.test.ts');
+  yaz(kok, 'prompts/sistem.md');
+  rmSync(join(kok, 'src/eski.ts'));
+  commit(kok);
+  const r = calistir(kok, 'dal', 'derin');
+  assert.deepEqual([r.json.bicim, r.json.parca_sayi, r.json.ana_dal], ['grup', 1, 'main'], r.stderr);
+  const p = () => oku(kok, r.json.klasor, 'durum.json').parcalar[0];
+  assert.deepEqual([p().dosyalar, p().arka_plan, p().silinen], [['src/a.ts'], ['prompts/sistem.md', 'src/a.test.ts'], ['src/eski.ts']]);
+  assert.equal(calistir(kok, 'urun', r.json.klasor, 'prompts/sistem.md').json.tasinan, 1);
+  assert.deepEqual([p().dosyalar, p().arka_plan], [['src/a.ts', 'prompts/sistem.md'], ['src/a.test.ts']]);
+  assert.equal(calistir(kok, 'urun', r.json.klasor, 'prompts/sistem.md').json.tasinan, 0);
+  assert.equal(calistir(kok, 'urun', r.json.klasor, 'prompts/yok.md').kod, 2);
+});
+
+test('commit: yalnız son commit; --klasor değişikliği daraltır; yanlış yerde --klasor çıkış 2', (t) => {
+  const kok = depo(t);
+  yaz(kok, 'a.ts');
+  commit(kok);
+  git(kok, 'checkout', '-q', '-b', 'ozellik');
+  yaz(kok, 'src/b.ts');
+  commit(kok);
+  yaz(kok, 'src/c.ts');
+  yaz(kok, 'web/d.ts');
+  commit(kok);
+  const kaynak = (...a) => { const r = calistir(kok, ...a); assert.equal(r.kod, 0, r.stderr); return oku(kok, r.json.klasor, 'dosyalar.json').kaynak; };
+  assert.deepEqual(kaynak('commit', 'derin'), ['src/c.ts', 'web/d.ts']);
+  assert.deepEqual(kaynak('dal', 'derin'), ['src/b.ts', 'src/c.ts', 'web/d.ts']);
+  assert.deepEqual(kaynak('dal', 'derin', '--klasor', 'src'), ['src/b.ts', 'src/c.ts']);
+  assert.deepEqual(kaynak('commit', 'hafif', '--klasor', 'web/'), ['web/d.ts']);
+  const s = oku(kok, calistir(kok, 'commit', 'derin', '--klasor', 'src').json.klasor, 'durum.json');
+  assert.equal(s.kapsam, 'dal');
+  assert.match(s.kapsam_notlari.join('\n'), /yalnız son commit[^]*src\/ klasöründeki/);
+  for (const a of [['tam', 'derin', '--klasor', 'src'], ['dal', 'derin', '--klasor', '../x'], ['commit', 'derin', 'main'], ['dal', 'derin', '--klasor']])
+    assert.equal(calistir(kok, ...a).kod, 2, a.join(' '));
+});
+
+test('kayitli_gizli: yalnız git\'te kayıtlı gizli adlar, açılmadan; örnek ve izlenmeyen dosya girmez', (t) => {
+  const kok = depo(t);
+  for (const y of ['src/a.ts', '.env', '.env.example', 'web/prod.pem', 'node_modules/x/k.pem']) yaz(kok, y);
+  commit(kok);
+  yaz(kok, 'yerel.pem');
+  for (const y of ['.env', 'web/prod.pem']) chmodSync(join(kok, y), 0o000);
+  const gizli = (kapsam) => { const r = calistir(kok, kapsam, 'hafif'); assert.equal(r.kod, 0, r.stderr); return oku(kok, r.json.klasor, 'dosyalar.json').kayitli_gizli; };
+  assert.deepEqual(gizli('tam'), ['.env', 'web/prod.pem']);
+  assert.deepEqual(gizli('src'), []);
+});
+
+test('klasör: profilin kapsam dışı dediği klasör açıkça seçilirse incelenir (Ç1)', (t) => {
+  const kok = depo(t);
+  for (const y of ['src/a.ts', 'ornekler/acik.ts']) yaz(kok, y);
+  commit(kok);
+  const d = (kapsam) => oku(kok, calistir(kok, kapsam, 'hafif').json.klasor, 'dosyalar.json');
+  assert.deepEqual([d('ornekler').kaynak, d('ornekler').kapsam_disi_maddeleri], [['ornekler/acik.ts'], []]);
+  assert.deepEqual([d('tam').kaynak, d('tam').kapsam_disi_maddeleri.length], [['src/a.ts'], 1]);
 });

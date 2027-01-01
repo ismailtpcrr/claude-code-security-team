@@ -84,6 +84,14 @@ export const profilDesenleri = (profilMetni, baslik) => profilKalemleri(profilMe
 // inceleme dışında bıraktığı alanları ve nedenini söyler, README "Coverage section").
 export const profilMaddeleri = (profilMetni, baslik) => profilKalemleri(profilMetni, baslik).map((k) => k.metin);
 
+// Profilin `Kapsam dışı` kalemleri; kullanıcının seçtiği klasörün kendisini dışarıda bırakan kalem o turda geçersizdir: klasörü açıkça
+// istemiştir (fikir: claude-security seçilen klasörü her durumda tarar, workflows/scan.js vendoredFor).
+export function kapsamDisiKalemleri(profilMetni, kapsam = 'tam') {
+  const secili = kapsam !== 'dal' && kapsam !== 'tam' ? `${nfc(kapsam)}/\u0001` : null;
+  const k = profilKalemleri(profilMetni, 'Kapsam dışı').filter((x) => !secili || !derle(x.desen).test(secili));
+  return { desenler: k.map((x) => x.desen), maddeler: k.map((x) => x.metin) };
+}
+
 // Yalnız bu güvenlik sisteminin kendi dosyaları: `.claude/guvenlik/` (profil, raporlar), `guvenlik-*` ajan ve kancaları,
 // `guvenlik-*` becerileri. Projenin öteki `.claude/` dosyaları (kendi ajanları, ayarları, kancaları) kaynaktır: claude-security
 // bu tür dosyalardaki araç iznini ve ayarı kod sayar (workflows/scan.js changedDocumentsBrief). (ayrım bizim kararımız, kaynaksız)
@@ -97,6 +105,15 @@ export function sistemMi(yol) {
 export function gizliMi(yol, profilGizli = []) {
   const y = nfc(yol);
   return GIZLI_AD.test(y.split('/').pop()) || profilGizli.some((d) => derle(d).test(y));
+}
+
+// git'te kayıtlı gizli adlı dosyalar (`.env`, anahtar, kimlik JSON'u). İçleri OKUNMAZ; adları depoyu gören herkese zaten açıktır, rapor
+// kullanıcıyı uyarır. Örnek dosyalar (`.env.example`), üçüncü taraf klasörleri ve profildeki gizli desenler girmez.
+// (fikir: claude-security canlı bir sırrı hangi dosyada olursa olsun bulgu sayar, agents/scan-component-researcher.md; açmadan uyarmak bizim kararımız, kaynaksız)
+const ORNEK_AD = /(^|[._-])(example|sample|template|dist|ornek|örnek)([._-]|$)/i;
+export function kayitliGizliler(izlenen) {
+  return [...new Set(izlenen.map(nfc))].filter((y) => GIZLI_AD.test(y.split('/').pop()) && !ORNEK_AD.test(y.split('/').pop())
+    && !y.split('/').some((p) => p === 'node_modules' || p === 'vendor') && !sistemMi(y));
 }
 
 // Kaynak değil: görsel, yazı tipi, ses/görüntü, ikili belge (pdf, doc), arşiv, kaynak haritası ve kilit dosyaları. Metin
@@ -134,6 +151,35 @@ export function arkaPlanMi(yol, kapsam = 'tam') {
   const ad = parcalar.pop();
   return parcalar.some((p) => ARKA_PLAN_KLASOR.has(p) && !(kapsam === 'dal' && DEGISINCE_KAYNAK.has(p)))
     || ARKA_PLAN_DOSYA.some((r) => r.test(ad));
+}
+
+// Yalnız KLASÖR ADI yüzünden arka plana düşen dosyanın o klasörü (en dıştaki), yoksa null. Ad kanıt değildir: bir sınav uygulamasında
+// `src/components/test/` ürün kodudur. Kararı projeyi okuyan ajan verir, betik yalnız klasörleri gösterir (fikir: claude-security'de
+// neyin taranacağını envanter ajanı seçer, test ve üretilmiş kodu "ürünün kendisi değilse" dışarıda bırakır, agents/scan-inventory.md;
+// klasör adı bir şeyi kanıtlamaz, agents/scan-verifier.md). Dosya adı deseni (`x.test.ts`), üçüncü taraf kod ve `__tests__` gibi araçların
+// kendi koyduğu adlar sorulmaz. (bizim kararımız, kaynaksız)
+const SORULMAZ = new Set(['vendor', 'node_modules', '.next']);
+const sorulur = (p) => ARKA_PLAN_KLASOR.has(p) && !SORULMAZ.has(p) && !p.startsWith('__');
+export function adaGoreKlasor(yol, kapsam = 'tam') {
+  let y = nfc(yol);
+  const kok = `${nfc(kapsam)}/`;
+  const on = kapsam !== 'dal' && kapsam !== 'tam' && y.startsWith(kok) ? kok : '';
+  y = y.slice(on.length);
+  if (!arkaPlanMi(y) || belgeMi(y)) return null;
+  const parcalar = y.split('/');
+  const ad = parcalar.pop();
+  if (arkaPlanMi([...parcalar.filter((p) => !sorulur(p)), ad].join('/'))) return null;
+  return on + parcalar.slice(0, parcalar.findIndex(sorulur) + 1).join('/');
+}
+
+// Listedeki dosyaların klasörleri, sayılarıyla: [{ klasor, dosya_sayisi }] (ilk görülme sırasıyla).
+export function adaGoreKlasorler(arkaPlan, kapsam = 'tam') {
+  const sayilar = new Map();
+  for (const y of arkaPlan) {
+    const k = adaGoreKlasor(y, kapsam);
+    if (k) sayilar.set(k, (sayilar.get(k) ?? 0) + 1);
+  }
+  return [...sayilar].map(([klasor, dosya_sayisi]) => ({ klasor, dosya_sayisi }));
 }
 
 // Yol bir test, örnek veri ya da taklit dosyası mı? Yolun herhangi bir parçasında ayrı sözcük olarak aranır (`test-nextjs/`,

@@ -1,6 +1,6 @@
 ---
 name: guvenlik-turu
-description: "Projede güvenlik turu çalıştırır ve tek rapor yazar; kodu değiştirmez. Yalnız kullanıcı açıkça güvenlik turu istediğinde kullan (dal | klasör | tam | devam, isteğe bağlı hafif | derin)."
+description: "Projede güvenlik turu çalıştırır ve tek rapor yazar; kodu değiştirmez. Yalnız kullanıcı açıkça güvenlik turu istediğinde kullan (dal | commit | klasör | tam | devam, isteğe bağlı hafif | derin)."
 disable-model-invocation: true
 metadata:
   opencode/autoinvoke: false
@@ -12,7 +12,7 @@ Asıl talimat tek yerdedir: `.claude/skills/guvenlik-turu/SKILL.md`. Bu dosya ya
 
 ## Sırayla
 1. İlk komutun tam olarak bu olsun: `node .claude/hooks/guvenlik-diger-araclar.mjs basla`. Çıktı `KORUMA AÇIK` değilse DUR, çıktıyı kullanıcıya söyle, tura başlama.
-2. `.claude/skills/guvenlik-turu/SKILL.md` dosyasının tamamını oku ve adımlarını sırayla uygula. Kullanıcının verdiği kapsam ve düzey oradaki argümandır; yazmadıysa `dal`.
+2. `.claude/skills/guvenlik-turu/SKILL.md` dosyasının tamamını oku ve adımlarını sırayla uygula. Kullanıcının verdiği kapsam ve düzey oradaki argümandır; yazmadıysa 0. adımdaki seçenekleri sor.
 3. Her adımda aşağıdaki araç karşılıklarını kullan. Başka her kural (izinli komutlar, onay, oy sayımı, rapor betiği) aynen geçerlidir.
 
 ## Araç karşılıkları

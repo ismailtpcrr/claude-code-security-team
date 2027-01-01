@@ -157,16 +157,18 @@ export const dosyaAlani = (x) => (typeof x === 'string' ? x : typeof x?.dosya ==
 export function turGirdileri(klasor) {
   const durum = jsonOku(klasor, 'durum.json');
   const dosyalar = jsonOku(klasor, 'dosyalar.json');
-  const kaynak = dizi(dosyalar.kaynak).map(nfc);
+  // `dal`da değişen arka plan dosyaları (test, belge) da okunmalıdır: değişikliğin parçasıdırlar (fikir: claude-security değişen bütün
+  // dosyaları gruplara koyar, workflows/scan.js).
+  const kaynak = [...dizi(dosyalar.kaynak), ...(durum.kapsam === 'dal' ? dizi(dosyalar.arka_plan) : [])].map(nfc);
   const parcalar = dizi(durum.parcalar).length === 0 ? null
-    : durum.parcalar.map((p) => ({ ad: String(p?.ad ?? ''), dosyalar: Array.isArray(p?.dosyalar) ? p.dosyalar.map(nfc) : kaynak }));
+    : durum.parcalar.map((p) => ({ ad: String(p?.ad ?? ''), dosyalar: Array.isArray(p?.dosyalar) ? [...p.dosyalar, ...dizi(p.arka_plan)].map(nfc) : kaynak }));
 
   const isler = dizi(durum.isler).map((is, i) => {
     const dosya = dosyaAlani(is);
     const ad = is?.no != null ? `is-${is.no}` : dosya ? basename(dosya).replace(/\.md$/, '') : `is-${i + 1}`;
     const parca = parcalar?.find((p) => p.ad === String(is?.parca ?? ''));
     const metin = dosya ? metinOku(klasor, dosya) : null;
-    return { ad, verilen: parca ? parca.dosyalar : kaynak, okunan: metin === null ? null : okunanlar(metin), metin };
+    return { ad, parca: String(is?.parca ?? ''), verilen: parca ? parca.dosyalar : kaynak, okunan: metin === null ? null : okunanlar(metin), metin };
   });
 
   let liste = null;

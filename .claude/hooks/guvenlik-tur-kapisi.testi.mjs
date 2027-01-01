@@ -137,7 +137,7 @@ test('Bash: agent_type hiçbir ajana istisna sağlamaz', () => {
   assert.equal(izin(girdi('guvenlik-inceleyici', 'git status --porcelain')), true, 'izinli git');
 });
 
-test('engel mesajları altı ajanı sayar', () => {
+test('engel mesajları beş ajanı sayar', () => {
   const s = denetle({ tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose' } }, KOK).sebep;
   for (const a of ['guvenlik-tanici', 'guvenlik-harita', 'guvenlik-inceleyici', 'guvenlik-dogrulayici', 'guvenlik-liste']) assert.ok(s.includes(a), a);
 });
@@ -176,17 +176,20 @@ test('gitleaks rapor yolu kök çözülerek denetlenir (sembolik bağ ile dışa
 
 test('baslat.mjs: kapsam + düzey (+ dal için ana dal) ya da denetle <raporlar altı klasör>', () => {
   const B = 'node .claude/skills/guvenlik-turu/scripts/baslat.mjs';
-  for (const a of ['dal hafif', 'tam derin', 'src/api hafif', 'dal derin origin/main', 'dal hafif main', 'devam',
-    'denetle .claude/guvenlik/raporlar/2026-12-16-0905-tam'])
+  for (const a of ['dal hafif', 'tam derin', 'src/api hafif', 'dal derin origin/main', 'dal hafif main', 'devam', 'commit derin', 'dal derin --klasor src/api',
+    'dal derin origin/main --klasor src', 'commit hafif --klasor web', 'urun .claude/guvenlik/raporlar/a prompts/sistem.md',
+    'denetle .claude/guvenlik/raporlar/2026-12-16-0905-tam', 'urun .claude/guvenlik/raporlar/a src/test', "urun .claude/guvenlik/raporlar/a tests 'app/(x)/test'"])
     assert.equal(izin(bash(`${B} ${a}`)), true, a);
   for (const a of ['', 'dal', 'dal orta', 'dal hafif main fazla', '../x hafif', '/etc hafif', '-x hafif', 'src/../.. hafif',
-    'dal hafif -rf', 'dal hafif --output=x', 'tam hafif main', 'denetle', 'denetle src/x', 'denetle .claude/guvenlik/raporlar/../x',
-    'denetle .claude/guvenlik/raporlar/a fazla', 'devam x', 'devam hafif'])
+    'dal hafif -rf', 'dal hafif --output=x', 'tam derin --klasor src', 'dal derin --klasor', 'dal derin --klasor ../x', 'dal derin --klasor /etc',
+    'commit derin main', 'dal --klasor src', 'dal derin --klasor src main', 'tam hafif main', 'denetle', 'denetle src/x', 'denetle .claude/guvenlik/raporlar/../x',
+    'denetle .claude/guvenlik/raporlar/a fazla', 'devam x', 'devam hafif', 'urun', 'urun .claude/guvenlik/raporlar/a', 'urun src tests',
+    'urun .claude/guvenlik/raporlar/a ../x', 'urun .claude/guvenlik/raporlar/a /etc', 'urun .claude/guvenlik/raporlar/a -x'])
     assert.equal(izin(bash(`${B} ${a}`.trim())), false, a);
 });
 
-test('kapsam-say.mjs ve rapor.mjs: yalnız tek raporlar altı klasörle', () => {
-  for (const b of ['kapsam-say.mjs', 'rapor.mjs']) {
+test('adaylar.mjs, kapsam-say.mjs ve rapor.mjs: yalnız tek raporlar altı klasörle', () => {
+  for (const b of ['adaylar.mjs', 'kapsam-say.mjs', 'rapor.mjs']) {
     const B = `node .claude/skills/guvenlik-turu/scripts/${b}`;
     assert.equal(izin(bash(`${B} .claude/guvenlik/raporlar/2026-12-16-0905-tam`)), true, b);
     for (const a of ['', 'src', '.claude/guvenlik/raporlar/../x', '.claude/guvenlik/raporlar/a .claude/guvenlik/raporlar/b', '/tmp/x'])

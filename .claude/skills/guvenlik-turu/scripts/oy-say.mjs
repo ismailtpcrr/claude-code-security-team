@@ -8,8 +8,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 
-const ONEM_SIRASI = ['küçük', 'önemli', 'kritik'];
-const GUVEN_SIRASI = ['düşük', 'orta', 'yüksek'];
+// Dört basamak (fikir: claude-security CRITICAL/HIGH/MEDIUM/LOW; adlar bizim).
+export const ONEM_SIRASI = ['küçük', 'önemli', 'ciddi', 'kritik'];
+export const GUVEN_SIRASI = ['düşük', 'orta', 'yüksek'];
 // ÖNCEDEN VAR (yalnız `dal`): açık gerçek, ama bu değişikliğin getirdiği değil (fikir: claude-security, workflows/scan.js).
 const KARARLAR = ['DOĞRU', 'YANLIŞ ALARM', 'BELİRSİZ', 'ÖNCEDEN VAR'];
 
@@ -39,6 +40,7 @@ function secim(deger, liste) {
 export function adayOnemiOku(metin) {
   return secim(alan(nfc(metin), 'Önem'), ONEM_SIRASI);
 }
+export const adayGuveniOku = (metin) => secim(alan(nfc(metin), 'Güven'), GUVEN_SIRASI);
 
 // Karar satırı: sözcükten sonra yalnız açıklama gelebilir; `DOĞRU değil` ya da ikinci bir karar sözcüğü geçiyorsa belirsizdir (null).
 function kararOku(t) {
@@ -70,19 +72,18 @@ function dortSoru(t) {
   return cevaplar.every(Boolean) ? true : null;
 }
 
-// Doğrulayıcı çıktısından karar, son güven ve düzeltilmiş önem. Karar ya da (gerçek diyen oyda) öteki alanlardan biri okunamazsa
+// Doğrulayıcı çıktısından karar ve düzeltilmiş önem. Karar ya da (gerçek diyen oyda) dört soru ya da önem okunamazsa
 // null: oy yok sayılmaz, yeniden sorulur. DOĞRU ve ÖNCEDEN VAR oyunda dört sorudan biri HAYIR ise YANLIŞ ALARM sayılır
 // (fikir: claude-security bir HAYIR cevabında kararı kodla çevirir, workflows/scan.js).
 export function oyOku(metin) {
   const t = nfc(metin);
   const karar = kararOku(t);
   if (!karar) return null;
-  const guven = secim(alan(t, 'Son güven'), GUVEN_SIRASI);
   const onem = secim(alan(t, 'Düzeltilmiş önem'), ONEM_SIRASI);
-  if (!['DOĞRU', 'ÖNCEDEN VAR'].includes(karar)) return { karar, guven, onem };
+  if (!['DOĞRU', 'ÖNCEDEN VAR'].includes(karar)) return { karar, onem };
   const soru = dortSoru(t);
-  if (soru === false) return { karar: 'YANLIŞ ALARM', guven, onem, cevrildi: 'dört soru' };
-  return soru && guven && onem ? { karar, guven, onem } : null;
+  if (soru === false) return { karar: 'YANLIŞ ALARM', onem, cevrildi: 'dört soru' };
+  return soru && onem ? { karar, onem } : null;
 }
 
 // İki önemden düşüğü (fikir: claude-security paneli önemi yalnız düşürür, workflows/scan.js flooredSeverity).
@@ -97,8 +98,11 @@ const gozlem = (neden, ek = {}) => ({ sonuc: 'Gözlemler', karar: null, guven: n
 // Oylama tamamlanmadı (`eksik`): rapor taramayı EKSİK sayar.
 const yarim = (neden, ek = {}) => gozlem(neden, { karar: KARARSIZ, eksik: true, ...ek });
 
-// Bitmiş oylamanın sonucu (kritik/önemli adayda 2 ya da 3 okunmuş oy).
-function sonuclandir(adayOnem, oylar) {
+// Son güven adayı yazanındır; bir oy karşı çıktıysa `yüksek` `orta`ya iner (fikir: claude-security gradeConfirmed, workflows/scan.js).
+const sonGuven = (adayGuven, oybirligi) => (adayGuven === 'yüksek' && !oybirligi ? 'orta' : adayGuven);
+
+// Bitmiş oylamanın sonucu (`küçük` dışındaki adayda 2 ya da 3 okunmuş oy).
+function sonuclandir(adayOnem, oylar, adayGuven = null) {
   const dogru = oylar.filter((o) => o.karar === 'DOĞRU');
   const say = (k) => oylar.filter((o) => o.karar === k).length;
   const sayi = { oy: oylar.length, dogru: dogru.length };
@@ -106,17 +110,15 @@ function sonuclandir(adayOnem, oylar) {
   if (dogru.length < 2) {
     const onceden = say('ÖNCEDEN VAR');
     if (onceden >= 2) return gozlem(`${ONCEDEN}: ${oylar.length} oyda ${onceden} ÖNCEDEN VAR`, { karar: 'ÖNCEDEN VAR', ...sayi });
-    // BELİRSİZ oylar DOĞRU olsaydı aday geçecekti: elenmiş değildir (fikir: claude-security sonuçsuz kalan adayı ayrı bildirir).
-    if (dogru.length + say('BELİRSİZ') >= 2) return gozlem(`${KARARSIZ}: ${neden}, ${say('BELİRSİZ')} BELİRSİZ`, { karar: KARARSIZ, ...sayi });
+    // BELİRSİZ = okuması yasak bir dosya kararı engelledi. DOĞRU olsaydı aday geçecekti: elenmiş değildir, doğrulama tamamlanmamıştır
+    // (fikir: claude-security bu durumda raporu doğrulanmamış sayar, workflows/scan.js COULD_NOT_READ).
+    if (dogru.length + say('BELİRSİZ') >= 2) return yarim(`${KARARSIZ}: ${neden}, ${say('BELİRSİZ')} BELİRSİZ (açılamayan dosya)`, sayi);
     return gozlem(neden, { karar: 'geçmedi', ...sayi });
   }
-  // Güven: DOĞRU diyenlerin en düşüğü; bir oy karşı çıktıysa en çok `orta` (fikir: claude-security gradeConfirmed, workflows/scan.js).
-  const tavan = dogru.length < oylar.length ? 1 : 2;
-  const guven = GUVEN_SIRASI[Math.min(tavan, ...dogru.map((o) => GUVEN_SIRASI.indexOf(o.guven)))];
   // Önem: DOĞRU diyenlerin ortancası (iki kişiyseler yükseği), adayın öneminin üstüne çıkmaz (fikir: claude-security panelSeverity).
   const sirali = dogru.map((o) => ONEM_SIRASI.indexOf(o.onem)).sort((a, b) => a - b);
   const panel = ONEM_SIRASI[sirali[Math.floor(sirali.length / 2)]];
-  return { sonuc: 'Bulgular', karar: 'DOĞRU', guven, onem: dusuk(panel, adayOnem), ...sayi, neden };
+  return { sonuc: 'Bulgular', karar: 'DOĞRU', guven: sonGuven(adayGuven, dogru.length === oylar.length), onem: dusuk(panel, adayOnem), ...sayi, neden };
 }
 
 // Üçüncü oy raporun yerini (Bulgular, önceden var olan, elendi) ya da önemini değiştirebilir mi? Olası her üçüncü oy denenir.
@@ -125,11 +127,11 @@ function sonuclandir(adayOnem, oylar) {
 function ucuncuGerekli(adayOnem, iki) {
   const iz = (r) => `${r.sonuc}|${r.onem}|${r.karar === 'ÖNCEDEN VAR'}`;
   const simdi = iz(sonuclandir(adayOnem, iki));
-  return KARARLAR.some((karar) => ONEM_SIRASI.some((onem) => iz(sonuclandir(adayOnem, [...iki, { karar, onem, guven: 'yüksek' }])) !== simdi));
+  return KARARLAR.some((karar) => ONEM_SIRASI.some((onem) => iz(sonuclandir(adayOnem, [...iki, { karar, onem }])) !== simdi));
 }
 
-// adayOnem: inceleyicinin verdiği önem; oylar: oyOku sonuçları (okunamayan = null).
-export function say(adayOnem, oylar) {
+// adayOnem, adayGuven: inceleyicinin verdiği değerler; oylar: oyOku sonuçları (okunamayan = null).
+export function say(adayOnem, oylar, adayGuven = null) {
   if (!ONEM_SIRASI.includes(adayOnem)) return yarim('aday önemi okunamadı');
   if (!Array.isArray(oylar) || oylar.length === 0) return yarim('oy yok');
   if (oylar.some((o) => !o || !KARARLAR.includes(o.karar))) return yarim('okunamayan doğrulama var');
@@ -138,18 +140,18 @@ export function say(adayOnem, oylar) {
     if (oylar.length !== 1) return yarim('küçük aday tek oyla doğrulanır');
     const [o] = oylar;
     const sayi = { oy: 1, dogru: o.karar === 'DOĞRU' ? 1 : 0 };
-    if (o.karar === 'DOĞRU') return { sonuc: 'Bulgular', karar: o.karar, guven: o.guven, onem: 'küçük', ...sayi, neden: 'tek oy' };
+    if (o.karar === 'DOĞRU') return { sonuc: 'Bulgular', karar: o.karar, guven: adayGuven, onem: 'küçük', ...sayi, neden: 'tek oy' };
     if (o.karar === 'ÖNCEDEN VAR') return gozlem(`${ONCEDEN}: tek oy`, { karar: o.karar, ...sayi });
-    if (o.karar === 'BELİRSİZ') return gozlem(`${KARARSIZ}: tek oy BELİRSİZ`, { karar: KARARSIZ, ...sayi });
+    if (o.karar === 'BELİRSİZ') return yarim(`${KARARSIZ}: tek oy BELİRSİZ (açılamayan dosya)`, sayi);
     return gozlem('tek oy', { karar: o.karar, ...sayi });
   }
 
-  if (oylar.length < 2) return yarim('kritik/önemli aday için en az 2 oy gerekir');
+  if (oylar.length < 2) return yarim('kritik, ciddi ve önemli aday için en az 2 oy gerekir');
   if (oylar.length > 3) return yarim('en çok 3 oy sayılır');
   if (oylar.length === 2 && ucuncuGerekli(adayOnem, oylar)) {
     return { sonuc: '3. oy gerekli', karar: null, guven: null, onem: null, oy: 2, dogru: oylar.filter((o) => o.karar === 'DOĞRU').length, neden: 'üçüncü oy sonucu değiştirebilir' };
   }
-  return sonuclandir(adayOnem, oylar);
+  return sonuclandir(adayOnem, oylar, adayGuven);
 }
 
 // Dosya metinlerinden sonuç (rapor.mjs de bunu çağırır: rapor, durum.json'a kopyalanan sonuca değil oy dosyalarına dayanır).
@@ -158,7 +160,8 @@ export function say(adayOnem, oylar) {
 export function hesapla(adayMetni, dogrulamaMetinleri, kapsam = null) {
   const oylar = dogrulamaMetinleri.map((m) => (typeof m === 'string' ? oyOku(m) : null))
     .map((o) => (o?.karar === 'ÖNCEDEN VAR' && kapsam !== null && kapsam !== 'dal' ? { ...o, karar: 'DOĞRU' } : o));
-  return { oylar, sonuc: say(typeof adayMetni === 'string' ? adayOnemiOku(adayMetni) : null, oylar) };
+  const aday = typeof adayMetni === 'string' ? adayMetni : '';
+  return { oylar, sonuc: say(adayOnemiOku(aday), oylar, adayGuveniOku(aday)) };
 }
 
 const oku = (yol) => {

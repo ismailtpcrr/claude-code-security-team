@@ -3,7 +3,8 @@
 // kalıbı: izinsizse stderr + exit 2; hata olursa da engeller (fail-closed). Komut çalıştırmaz, yalnız denetler.
 //   Bash : tek salt okur git (yalniz-git kuralları + rev-parse/symbolic-ref okuma + tam olarak
 //          `git ls-files --others --exclude-standard`), gizle.mjs <raporlar altı yol>, oy-say.mjs <raporlar altı 2-4 yol>,
-//          baslat.mjs <kapsam> <düzey> [ana dal] | denetle <tur klasörü> | devam, kapsam-say.mjs ve rapor.mjs <tur klasörü>,
+//          baslat.mjs <kapsam> <düzey> [ana dal] [--klasor <yol>] | denetle <tur klasörü> | devam | urun <tur klasörü> <klasör|dosya>…,
+//          adaylar.mjs, kapsam-say.mjs ve rapor.mjs <tur klasörü>,
 //          `npm audit --json`, `gitleaks git --redact --ignore-gitleaks-allow --report-format json --report-path <raporlar altı dosya>`. İstisna yok:
 //          agent_type hiçbir alt ajana Bash serbestliği vermez. Write/Edit kuralları herkes için aynıdır.
 //   Agent/Task : yalnız guvenlik-tanici, guvenlik-harita, guvenlik-inceleyici, guvenlik-dogrulayici, guvenlik-liste.
@@ -19,17 +20,22 @@ const PROFIL = '.claude/guvenlik/profil.md';
 const GIZLE_BETIGI = '.claude/skills/guvenlik-turu/scripts/gizle.mjs';
 const OY_BETIGI = '.claude/skills/guvenlik-turu/scripts/oy-say.mjs';
 const BASLAT_BETIGI = '.claude/skills/guvenlik-turu/scripts/baslat.mjs';
-const TEK_KLASOR_BETIKLERI = new Set(['.claude/skills/guvenlik-turu/scripts/kapsam-say.mjs', '.claude/skills/guvenlik-turu/scripts/rapor.mjs']);
+const TEK_KLASOR_BETIKLERI = new Set(['.claude/skills/guvenlik-turu/scripts/adaylar.mjs', '.claude/skills/guvenlik-turu/scripts/kapsam-say.mjs', '.claude/skills/guvenlik-turu/scripts/rapor.mjs']);
 
-// baslat.mjs argümanları: kapsam (dal | tam | göreli klasör; `-` ile başlamaz, `..` yok) + düzey, `dal`da isteğe bağlı
-// ana dal; ya da `denetle <raporlar altı klasör>`. Betik argümanları ayrıca kendisi denetler. Bizim kararımız, kaynaksız.
+// baslat.mjs argümanları: kapsam (dal | commit | tam | göreli klasör; `-` ile başlamaz, `..` yok) + düzey, `dal`da isteğe bağlı
+// ana dal, `dal` ve `commit`te isteğe bağlı sonda `--klasor <göreli klasör>`; ya da `denetle <raporlar altı klasör>` ve `urun <raporlar altı klasör> <göreli klasör ya da dosya>…`. Betik argümanları ayrıca kendisi denetler. Bizim kararımız, kaynaksız.
 function baslatArgIzinliMi(a, raporAltinda) {
   if (a[0] === 'denetle') return a.length === 2 && raporAltinda(a[1]);
   if (a[0] === 'devam') return a.length === 1;
+  const goreli = (k) => /^[^-/]/.test(k) && !k.split('/').includes('..');
+  if (a[0] === 'urun' && a.length >= 3) return raporAltinda(a[1]) && a.slice(2).every(goreli);
+  if (a.at(-2) === '--klasor') {
+    if (!['dal', 'commit'].includes(a[0]) || !goreli(a.at(-1))) return false;
+    a = a.slice(0, -2);
+  }
   const [kapsam, duzey, ana] = a;
   if (a.length < 2 || a.length > 3 || !['hafif', 'derin'].includes(duzey)) return false;
-  const klasorOk = /^[^-/]/.test(kapsam) && !kapsam.split('/').includes('..');
-  if (!klasorOk) return false;
+  if (!goreli(kapsam)) return false;
   if (a.length === 3) return kapsam === 'dal' && /^[A-Za-z0-9._/][A-Za-z0-9._/-]*$/.test(ana);
   return true;
 }
@@ -91,7 +97,7 @@ export function denetle(girdi, kok) {
   if (typeof arac !== 'string' || arac === '') return { engel: true, sebep: 'Araç adı okunamadı, güvenlik için engellendi.' };
   if (arac === 'Bash') {
     if (bashIzinliMi(gi?.command, kok)) return { engel: false };
-    return { engel: true, sebep: 'Güvenlik turunda Bash yalnız: tek salt okur git (diff/log/show/status/ls-files/grep/rev-parse/symbolic-ref; içerik basan komutta `-- <dosya>` şart, yalnız ad için `--name-only`/`-l`; eklenmemiş dosyalar için yalnız `git ls-files --others --exclude-standard`), `node .claude/skills/guvenlik-turu/scripts/gizle.mjs <raporlar altı dosya>`, `node .claude/skills/guvenlik-turu/scripts/oy-say.mjs <raporlar altı aday ve doğrulama dosyaları>`, `node .claude/skills/guvenlik-turu/scripts/baslat.mjs <kapsam> <düzey> [ana dal]` ya da `baslat.mjs denetle <tur klasörü>` ya da `baslat.mjs devam`, `kapsam-say.mjs <tur klasörü>`, `rapor.mjs <tur klasörü>`, `npm audit --json` ve `gitleaks git --redact --ignore-gitleaks-allow --report-format json --report-path <raporlar altı dosya>`.' };
+    return { engel: true, sebep: 'Güvenlik turunda Bash yalnız: tek salt okur git (diff/log/show/status/ls-files/grep/rev-parse/symbolic-ref; içerik basan komutta `-- <dosya>` şart, yalnız ad için `--name-only`/`-l`; eklenmemiş dosyalar için yalnız `git ls-files --others --exclude-standard`), `node .claude/skills/guvenlik-turu/scripts/gizle.mjs <raporlar altı dosya>`, `node .claude/skills/guvenlik-turu/scripts/oy-say.mjs <raporlar altı aday ve doğrulama dosyaları>`, `node .claude/skills/guvenlik-turu/scripts/baslat.mjs <kapsam> <düzey> [ana dal] [--klasor <yol>]` ya da `baslat.mjs denetle <tur klasörü>` ya da `baslat.mjs devam` ya da `baslat.mjs urun <tur klasörü> <klasör|dosya>…`, `adaylar.mjs <tur klasörü>`, `kapsam-say.mjs <tur klasörü>`, `rapor.mjs <tur klasörü>`, `npm audit --json` ve `gitleaks git --redact --ignore-gitleaks-allow --report-format json --report-path <raporlar altı dosya>`.' };
   }
   if (YAZAN_ARACLAR.has(arac)) {
     if (yazmaIzinliMi(gi?.file_path, kok)) return { engel: false };

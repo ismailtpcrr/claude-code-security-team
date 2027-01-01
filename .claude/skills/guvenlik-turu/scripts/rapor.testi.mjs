@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, existsSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { agacOzeti } from './baslat.mjs';
-import { bulguyaCevir, raporMetni, turuOku, eksikleriBul, testAnahtarlari, anahtarKarari } from './rapor.mjs';
+import { bulguyaCevir, raporMetni, turuOku, eksikleriBul, bakilacakAnahtarlar, anahtarKarari, belgeNotu } from './rapor.mjs';
 import { bolumler } from './kapsam-say.mjs';
 import { satirIzi } from './onceki.mjs';
 
@@ -167,7 +167,9 @@ test('raporMetni: önceki rapordan taşınan bulgu "Bulan: önceki rapor"; durum
 
 test('raporMetni: liste ajanı yoksa konu tablosu yerine not', () => {
   const k = bolumler(bolum(raporMetni(tur()), 'Kapsam'), 3).get('Konu kontrolü');
-  assert.equal(k, 'Liste ajanı dönmedi, konu tablosu yok.');
+  assert.match(k, /^Konu listesi bu turda çalışmadı\./); // hiç çağrılmadı: liste ek bir adımdır
+  const donmeyen = raporMetni(tur({}, { liste: { dosya: 'liste.md', durum: 'bitti' } }));
+  assert.equal(bolumler(bolum(donmeyen, 'Kapsam'), 3).get('Konu kontrolü'), 'Liste ajanı dönmedi, konu tablosu yok.');
 });
 
 test('raporMetni: gitleaks kaydından yalnız File, StartLine, RuleID, Commit; Secret ve Match rapora girmez', () => {
@@ -176,28 +178,30 @@ test('raporMetni: gitleaks kaydından yalnız File, StartLine, RuleID, Commit; S
     Secret: 'AKIAGIZLIDEGER000001', Match: 'key = "AKIAGIZLIDEGER000001"', Email: 'kisi@ornek.com', Author: 'Kişi', Message: 'gizli mesaj',
   }];
   const r = raporMetni(tur({ gitleaks }));
-  const b = bolum(r, 'Bulgular');
+  const b = bolum(r, 'Araç kayıtları');
+  assert.equal(bolum(r, 'Bulgular'), 'Doğrulamayı geçen bulgu yok.');
   assert.ok(b.includes('### [gitleaks] aws-access-token src/ayar.ts:3'), b);
   assert.ok(b.includes('- **Önem**: önemli'));
   assert.ok(b.includes('- **Konum (dosya:satır)**: src/ayar.ts:3'));
   assert.ok(b.includes('- **Commit**: abc1234'));
-  assert.ok(b.includes('- **Doğrulama**: doğrulayıcıya gitmez'));
+  assert.ok(b.includes('- **Doğrulama**: bakılmadı'));
   for (const gizli of ['AKIAGIZLIDEGER000001', 'kisi@ornek.com', 'gizli mesaj', 'Kişi']) assert.ok(!r.includes(gizli), gizli);
   assert.ok(r.includes('Tarayıcılar: gitleaks kullanıldı (git geçmişi).'));
   assert.ok(!r.includes('gitleaks sonucu yok'));
-  assert.ok(bolum(r, 'Özet').includes('| önemli | 1 |'));
+  assert.ok(bolum(r, 'Özet').includes('| önemli | 0 |'), 'araç kaydı tabloya girmez');
+  assert.match(bolum(r, 'Özet'), /Ayrıca araç kayıtları var .*gitleaks 1, git'e girmiş gizli dosya 0/);
 });
 
 test('raporMetni: hiç bulgu yokken "Doğrulamayı geçen bulgu yok.", tablolar ve sabit satırlar yine var (Focus 5)', () => {
   const r = raporMetni(tur());
   assert.equal(bolum(r, 'Bulgular'), 'Doğrulamayı geçen bulgu yok.');
   const o = bolum(r, 'Özet');
-  for (const satir of ['| Önem | Sayı |', '| kritik | 0 |', '| önemli | 0 |', '| küçük | 0 |']) assert.ok(o.includes(satir), satir);
+  for (const satir of ['| Önem | Sayı |', '| kritik | 0 |', '| ciddi | 0 |', '| önemli | 0 |', '| küçük | 0 |']) assert.ok(o.includes(satir), satir);
   const sirali = ['Tarayıcılar: gitleaks sonucu yok', ...SABIT].map((t) => r.indexOf(t));
   assert.ok(sirali.every((i) => i >= 0), r);
   assert.deepEqual([...sirali].sort((x, y) => x - y), sirali);
   const basliklar = [...r.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(basliklar, ['Özet', 'Bulgular', 'Kapsam', 'Gözlemler', 'İyi olanlar', 'Elle kontrol listesi']);
+  assert.deepEqual(basliklar, ['Özet', 'Bulgular', 'Araç kayıtları', 'Kapsam', 'Gözlemler', 'İyi olanlar', 'Elle kontrol listesi']);
   assert.deepEqual([...bolumler(bolum(r, 'Kapsam'), 3).keys()], ['Konu kontrolü', 'İncelenmeyen', 'Notlar']);
 });
 
@@ -353,7 +357,7 @@ test('komut satırı: rapor.md yazar, durum.json\'a dokunmaz, stdout JSON', () =
     assert.equal(r.status, 0, r.stderr);
     const cikti = JSON.parse(r.stdout);
     assert.equal(cikti.rapor, TUR + '/rapor.md');
-    assert.equal(cikti.bulgu_sayisi, 2);
+    assert.deepEqual([cikti.bulgu_sayisi, cikti.arac_kaydi], [1, 1]);
     assert.deepEqual(cikti.eksik, ['ozet.md', 'elle-kontrol.md']);
     assert.deepEqual(cikti.gizlenemeyen, []);
     const rapor = readFileSync(join(klasor, 'rapor.md'), 'utf8');
@@ -434,7 +438,7 @@ test('komut satırı: bulgular.json yalnız geçen adaylar; son önem/güven, Bu
     );
     writeFileSync(join(klasor, 'durum.json'), JSON.stringify(durum));
     writeFileSync(join(klasor, 'aday-3.md'), ADAY('Gömülü parola', 'kritik', 'yüksek', 'src/a.ts:5').replace('CWE-89', 'CWE-798'));
-    oylar(klasor, 3, OY('DOĞRU', 'orta', 'küçük'), OY('DOĞRU', 'yüksek', 'küçük'));
+    oylar(klasor, 3, OY('DOĞRU', 'orta', 'küçük'), OY('YANLIŞ ALARM', 'düşük', 'küçük'), OY('DOĞRU', 'yüksek', 'küçük'));
     oylar(klasor, 4, OY('DOĞRU', 'yüksek', 'önemli'), OY('DOĞRU', 'yüksek', 'önemli'));
     writeFileSync(join(klasor, 'aday-4.md'), ADAY('Liste dışı', 'önemli', 'yüksek', 'gizli.ts:5'));
     const git = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: kok, encoding: 'utf8' }).stdout.trim();
@@ -449,6 +453,7 @@ test('komut satırı: bulgular.json yalnız geçen adaylar; son önem/güven, Bu
     assert.deepEqual(k.map((x) => [x.no, x.dosya, x.satir, x.cwe, x.onem]), [[1, 'src/a.ts', 12, 'CWE-89', 'kritik'], [3, 'src/a.ts', 5, 'CWE-798', 'küçük'], [4, 'gizli.ts', 5, 'CWE-89', 'önemli']]);
     assert.equal(k[0].iz, satirIzi(kaynak, 12));
     assert.match(k[0].iz, /^[0-9a-f]{64}$/);
+    assert.ok(k.every((x) => x.komsu === 3));
     assert.equal(k[1].iz, null); // kimlik bilgisi bulgusu
     assert.equal(k[2].iz, null); // kaynak listesinde değil
     assert.ok(k[1].metin.includes('- **Önem**: küçük') && k[1].metin.includes('- **Güven**: orta'), k[1].metin);
@@ -486,7 +491,7 @@ test('yarım tur: oy dosyası yoksa durum.json\'daki DOĞRU sayılmaz; rapor EKS
     for (const k of [1, 2]) rmSync(join(klasor, `dogrulama-1-${k}.md`));
     const r = JSON.parse(calistir(kok, TUR).stdout);
     assert.equal(r.tarama, 'eksik');
-    assert.equal(r.bulgu_sayisi, 1); // yalnız gitleaks
+    assert.deepEqual([r.bulgu_sayisi, r.arac_kaydi], [0, 1]); // yalnız gitleaks
     const rapor = readFileSync(join(klasor, 'rapor.md'), 'utf8');
     assert.ok(rapor.includes('**Tarama durumu: EKSİK.**') && rapor.includes('aday-1: doğrulama tamamlanmadı (oy yok)'), rapor);
     assert.ok(rapor.includes('### Karar verilemeyenler (elenmedi, elle bakılmalı)\n\n- src/a.ts:12 — SQL enjeksiyonu'), rapor);
@@ -519,7 +524,8 @@ test('eksikleriBul: çalışmayan, yarım kalan ve kaydedilmeyen işler; kod de�
   const is = { ad: 'is-1', metin: '## Adaylar\nAday yok.\n' };
   assert.deepEqual(eksikleriBul({ dosyalar, isler: [is] }), []);
   assert.deepEqual(eksikleriBul({ dosyalar: { kaynak: [] } }), []);
-  assert.deepEqual(eksikleriBul({ dosyalar: { kaynak: [], silinen_kaynak: ['x'] } }), ['hiç inceleyici çalışmadı']);
+  for (const alan of ['silinen_kaynak', 'arka_plan'])
+    assert.deepEqual(eksikleriBul({ dosyalar: { kaynak: [], [alan]: ['x'] } }), ['hiç inceleyici çalışmadı'], alan);
   assert.match(eksikleriBul({ dosyalar, isler: [{ ad: 'is-1', metin: null }] })[0], /çıktısı yok/);
   assert.match(eksikleriBul({ dosyalar, isler: [{ ad: 'is-1', metin: 'yarım' }] })[0], /yarım/);
   assert.deepEqual(eksikleriBul({ dosyalar, isler: [is], durum: { parcalar: [{ ad: 'p1' }, { ad: 'p2' }], isler: [{ parca: 'p1' }] } }), ['incelenmeyen parça: p2']);
@@ -531,17 +537,17 @@ test('raporMetni: `### Başlık` harfiyen yazılmışsa ad ilk satırdan; commit
   const metin = ADAY('Başlık', 'kritik', 'yüksek', 'src/a.ts:1').replace('Kısa açıklama.', 'Yetki denetimi yok, src/a.ts');
   const r = raporMetni(tur({
     adaylar: [{ no: 1, bulan: 'inceleyici', metin, oy_sonucu: GECTI('kritik', 'yüksek') }],
-    dosyalar: { kaynak: ['src/a.ts'], arka_plan: ['src/build/deploy.ts', 'src/build/x.ts', 'src/build/a.md', 'tests/a.ts'], yeni: [], silinen: [], dusulen: {} },
+    dosyalar: { kaynak: ['src/a.ts'], arka_plan: ['src/build/deploy.ts', 'src/build/x.ts', 'src/build/a.md', 'tests/a.ts', 'src/a.test.ts', 'vendor/x.js'], yeni: [], silinen: [], dusulen: {} },
   }, { commit: 'a'.repeat(40), kaydedilmemis: true }));
   assert.ok(bolum(r, 'Bulgular').includes('### Yetki denetimi yok, src/a.ts'), r);
   assert.ok(r.includes(`- Commit: ${'a'.repeat(12)} + kaydedilmemiş değişiklikler`));
   assert.ok(r.includes('- Tarama durumu: TAM'));
-  assert.ok(r.includes('  - src/build/: 2 dosya') && !r.includes('  - tests'), r);
+  assert.ok(r.includes('  - src/build/: 2 dosya') && r.includes('  - tests/: 1 dosya') && r.includes('  - vendor/: 1 dosya') && !r.includes('  - src/: '), r);
 });
 
 test('gitleaks: test dosyasındaki anahtar küçük + uyarı; ürün, derleme çıktısı ve .env önemli kalır', () => {
   const kayit = (File) => ({ File, StartLine: 1, RuleID: 'private-key', Commit: 'abc' });
-  const onem = (File) => bolum(raporMetni(tur({ gitleaks: [kayit(File)] })), 'Bulgular').match(/\*\*Önem\*\*: (\S+)/)[1];
+  const onem = (File) => bolum(raporMetni(tur({ gitleaks: [kayit(File)] })), 'Araç kayıtları').match(/\*\*Önem\*\*: (\S+)/)[1];
   for (const y of ['test/convex/test.helpers.ts', 'test-nextjs/run-e2e-tests.sh', 'test-router/convex/x.ts', 'src/a.test.ts', 'src/__tests__/a.ts',
     'e2e/x.ts', 'pkg/a_test.go', 'fixtures/key.pem', 'src/__mocks__/k.ts', 'Tests/A.swift'])
     assert.equal(onem(y), 'küçük', y);
@@ -549,25 +555,30 @@ test('gitleaks: test dosyasındaki anahtar küçük + uyarı; ürün, derleme ç
     'test/prod.env', 'test/service-account-x.json', 'docs/a.md', ''])
     assert.equal(onem(y), 'önemli', y);
   const r = raporMetni(tur({ gitleaks: [kayit('test/a.ts')] }));
-  assert.match(bolum(r, 'Bulgular'), /- \*\*Not\*\*: test dosyasında.*yenile/);
-  assert.ok(bolum(r, 'Özet').includes('| küçük | 1 |'));
-  assert.ok(!raporMetni(tur({ gitleaks: [kayit('src/a.ts')] })).includes('- **Not**: test dosyasında'));
+  assert.match(bolum(r, 'Araç kayıtları'), /- \*\*Not\*\*: test dosyasında.*yenile/);
+  const u = raporMetni(tur({ gitleaks: [kayit('src/a.ts')] }));
+  assert.ok(!u.includes('- **Not**: test dosyasında') && u.includes('kesin değil; satıra kendin bak'), u);
 });
 
 const KOK = (no, baslik, onem, oy) => ({ no, bulan: 'inceleyici', metin: ADAY(baslik, onem, 'yüksek', `src/a.ts:${no}`), oy_sonucu: oy ?? GECTI(onem, 'yüksek') });
 
-test('ortak kök neden: Özet\'te grup, bulguda satır; sayı ve sıra değişmez', () => {
+test('ortak kök neden: grup TEK bulgu olur; en yüksek önem ve güven, öteki yollar altında (CS: rootFlaws)', () => {
   const adaylar = [KOK(3, 'Sınır e-postayla aşılır', 'önemli'), KOK(5, 'Ayrı açık', 'kritik'), KOK(14, 'Sınır sıfırlanır', 'küçük')];
   const once = raporMetni(tur({ adaylar }));
   const r = raporMetni(tur({ adaylar }, { kok_nedenler: [{ neden: 'sayaç istemcinin değerine bağlı (src/a.ts:42)', adaylar: [3, '14'] }] }));
   const o = bolum(r, 'Özet');
-  assert.match(o, /Ortak kök neden/);
-  assert.match(o, /- sayaç istemcinin değerine bağlı \(src\/a\.ts:42\)\n {2}- Sınır e-postayla aşılır \(önemli\)\n {2}- Sınır sıfırlanır \(küçük\)/);
-  assert.ok(!o.includes('- Ayrı açık'));
-  assert.equal(r.match(/- \*\*Ortak kök neden\*\*: sayaç/g).length, 2);
-  const basliklar = (m) => m.match(/^### .+$/gm);
-  assert.deepEqual(basliklar(r), basliklar(once));
-  assert.ok(!once.includes('Ortak kök neden'));
+  assert.match(o, /Aynı hatadan doğan 2 aday 1 bulguda toplandı/);
+  assert.ok(o.includes('| kritik | 1 |') && o.includes('| önemli | 1 |') && o.includes('| küçük | 0 |'), o);
+  const b = bolum(r, 'Bulgular');
+  assert.deepEqual(b.match(/^### .+$/gm), ['### Ayrı açık', '### Sınır e-postayla aşılır']);
+  assert.equal(b.match(/- \*\*Ortak kök neden\*\*: sayaç istemcinin değerine bağlı \(src\/a\.ts:42\)/g).length, 1);
+  assert.match(b, / {2}- Sınır sıfırlanır — src\/a\.ts:14 \(küçük; 2 oy, 2 DOĞRU \(oy-say\)\)\n {4}- Kanıt: istek -> src\/a\.ts:14\n {4}- Etki: veri sızar/);
+  assert.ok(!once.includes('Ortak kök neden') && bolum(once, 'Bulgular').match(/^### /gm).length === 3);
+  // Kök olarak düşük önemli aday seçilse de bulgu en yüksek önemi alır; kimlik bilgisi bulgusu gruba girmez.
+  const ters = bolum(raporMetni(tur({ adaylar }, { kok_nedenler: [{ neden: 'x', adaylar: [14, 3] }] })), 'Bulgular');
+  assert.match(ters, /### Sınır sıfırlanır\n[^#]*- \*\*Önem\*\*: önemli/);
+  const sirli = [KOK(1, 'A', 'önemli'), { ...KOK(2, 'B', 'önemli'), metin: KOK(2, 'B', 'önemli').metin.replace('CWE-89', 'CWE-798') }];
+  assert.ok(!raporMetni(tur({ adaylar: sirli }, { kok_nedenler: [{ neden: 'x', adaylar: [1, 2] }] })).includes('Ortak kök neden'));
 });
 
 test('ortak kök neden: elenen, bilinmeyen ve yinelenen aday gruba girmez; tek kalan grup yazılmaz; metin veri', () => {
@@ -606,12 +617,19 @@ test('ikinci bakış: haritalı turda yapılmadıysa EKSİK; yapıldıysa ve har
   const parcalar = [{ ad: 'p1' }, { ad: 'p2' }];
   const isler = [{ ad: 'is-1', metin: IS() }, { ad: 'is-2', metin: IS() }];
   const kayit = [{ no: 1, parca: 'p1' }, { no: 2, parca: 'p2' }];
-  const durum = { seviye: 'derin', harita: 'harita.md', parcalar, isler: kayit };
+  const durum = { seviye: 'derin', bicim: 'harita', harita: 'harita.md', parcalar, isler: kayit };
   assert.deepEqual(eksikleriBul({ durum, dosyalar, isler }), ['ikinci bakış yapılmadı']);
   const uc = [...isler, { ad: 'is-3', metin: IS() }];
   const ikinci = { no: 3, parca: 'ikinci bakış' };
   assert.deepEqual(eksikleriBul({ durum: { ...durum, isler: [...kayit, ikinci] }, dosyalar, isler: uc }), []);
-  assert.deepEqual(eksikleriBul({ durum: { ...durum, seviye: 'hafif', harita: null }, dosyalar, isler }), []);
+  assert.deepEqual(eksikleriBul({ durum: { ...durum, seviye: 'hafif', bicim: 'tek', harita: null }, dosyalar, isler }), []);
+  // `bicim` yazmayan eski tur haritadan anlaşılır; harita ajanı dönmese de ikinci bakış gerekir.
+  assert.deepEqual(eksikleriBul({ durum: { ...durum, bicim: undefined }, dosyalar, isler }), ['ikinci bakış yapılmadı']);
+  assert.deepEqual(eksikleriBul({ durum: { ...durum, harita: null }, dosyalar, isler }), ['ikinci bakış yapılmadı']);
+  // Gruplu `dal` turunda dışarı bakış gerekir.
+  const grup = { ...durum, bicim: 'grup', harita: null };
+  assert.deepEqual(eksikleriBul({ durum: grup, dosyalar, isler }), ['değişiklikten dışarı bakış yapılmadı']);
+  assert.deepEqual(eksikleriBul({ durum: { ...grup, isler: [...kayit, { no: 3, parca: 'dışarı bakış' }] }, dosyalar, isler: uc }), []);
   // İkinci bakış, eksik kalan bir parçanın yerini doldurmuş sayılmaz.
   assert.deepEqual(eksikleriBul({ durum: { ...durum, isler: [kayit[0], ikinci] }, dosyalar, isler: isler }), ['incelenmeyen parça: p2']);
 });
@@ -630,10 +648,13 @@ test('ipuçları: ikinci bakışın kapattığı yazılmaz; bakılıp doğrulana
 
 const ANAHTAR = (File, StartLine = 1, Commit = 'abc') => ({ File, StartLine, RuleID: 'private-key', Commit, Secret: 'GIZLIDEGER' });
 
-test('testAnahtarlari: yalnız test dosyaları, aynı yer bir kez, 1\'den numaralı', () => {
-  assert.deepEqual(testAnahtarlari([ANAHTAR('src/a.ts'), ANAHTAR('test/a.ts'), ANAHTAR('test/a.ts', 1, 'def'), null, ANAHTAR('e2e/b.ts', 4)]),
-    [{ no: 1, kural: 'private-key', dosya: 'test/a.ts', satir: 1 }, { no: 2, kural: 'private-key', dosya: 'e2e/b.ts', satir: 4 }]);
-  assert.deepEqual(testAnahtarlari(null), []);
+test('bakilacakAnahtarlar: hepsi, önce ürün dosyaları; aynı satır bir kez, aynı yerdeki başka değer ayrı', () => {
+  assert.deepEqual(bakilacakAnahtarlar([ANAHTAR('test/a.ts'), ANAHTAR('src/a.ts'), ANAHTAR('test/a.ts', 1, 'def'), null, ANAHTAR('e2e/b.ts', 4)]), [
+    { no: 1, kural: 'private-key', dosya: 'src/a.ts', satir: 1 }, { no: 2, kural: 'private-key', dosya: 'test/a.ts', satir: 1 },
+    { no: 3, kural: 'private-key', dosya: 'e2e/b.ts', satir: 4 }]);
+  const izli = (satir, iz) => ({ ...ANAHTAR('src/a.ts', satir), iz });
+  assert.deepEqual(bakilacakAnahtarlar([izli(7, 'x'), izli(9, 'x'), izli(7, 'y')]).map((a) => [a.satir, a.iz]), [[7, 'x'], [7, 'y']]);
+  assert.deepEqual(bakilacakAnahtarlar(null), []);
 });
 
 test('anahtarKarari: karar eşlemesi; başka yeri anlatan ya da okunamayan çıktı null; çelişkili DOĞRU elemez', () => {
@@ -646,34 +667,134 @@ test('anahtarKarari: karar eşlemesi; başka yeri anlatan ya da okunamayan çık
   for (const x of [null, '', 'test/a.ts:1', m('YANLIŞ ALARM', 'test/a.ts:12'), m('YANLIŞ ALARM', 'test/b.ts:1')]) assert.equal(anahtarKarari(x, a), null, String(x));
 });
 
-test('test anahtarı: gerçek önemli, uydurma Gözlemler, belirsiz ve bakılmayan küçük; ürün dosyası karardan etkilenmez', () => {
+test('anahtar kararı: gerçek önemli, uydurma Gözlemler; belirsiz ve bakılmayan elenmez (ürün önemli, test küçük)', () => {
   const uret = (dosya, karar) => raporMetni(tur({ gitleaks: [ANAHTAR(dosya)], anahtarlar: [{ kural: 'private-key', dosya, satir: 1, karar }] }));
   const g = uret('test/a.ts', 'gerçek');
-  assert.ok(bolum(g, 'Bulgular').includes('- **Önem**: önemli') && !g.includes('- **Not**: test dosyasında'), g);
+  assert.match(bolum(g, 'Özet'), /gitleaks 1 \(1 tanesi gerçek görünüyor\)/);
+  assert.ok(bolum(g, 'Araç kayıtları').includes('- **Önem**: önemli') && !g.includes('- **Not**: test dosyasında'), g);
   const u = uret('test/a.ts', 'uydurma');
-  assert.equal(bolum(u, 'Bulgular'), 'Doğrulamayı geçen bulgu yok.');
-  assert.match(bolum(u, 'Gözlemler'), /- test\/a\.ts:1 — \[gitleaks\] private-key: test dosyasındaki anahtar gerçek değil/);
+  assert.match(bolum(u, 'Araç kayıtları'), /Kayıt yok\.$/);
+  assert.match(bolum(u, 'Gözlemler'), /- test\/a\.ts:1 — \[gitleaks\] private-key: gerçek anahtar değil/);
   for (const [karar, soz] of [['belirsiz', 'gerçek mi, anlaşılamadı'], [null, 'bakılmadı']]) {
-    const b = bolum(uret('test/a.ts', karar), 'Bulgular');
+    const b = bolum(uret('test/a.ts', karar), 'Araç kayıtları');
     assert.ok(b.includes('- **Önem**: küçük') && b.includes(soz) && b.includes('hemen yenile'), b);
   }
-  assert.ok(bolum(uret('src/a.ts', 'uydurma'), 'Bulgular').includes('- **Önem**: önemli'));
+  assert.match(bolum(uret('src/a.ts', 'uydurma'), 'Araç kayıtları'), /Kayıt yok\.$/);
+  for (const karar of ['belirsiz', null]) {
+    const b = bolum(uret('src/a.ts', karar), 'Araç kayıtları');
+    assert.ok(b.includes('- **Önem**: önemli') && b.includes('kesin değil'), b);
+  }
+  assert.ok(!bolum(uret('src/a.ts', 'gerçek'), 'Araç kayıtları').includes('- **Not**'));
 });
 
-test('komut satırı: anahtar_bekliyor yalnız var olan, gizli olmayan test dosyası; en çok 10; karar yazılınca listeden düşer', () => {
+const git = (kok, ...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd: kok, encoding: 'utf8' }).trim();
+const kaydet = (kok, yol, metin) => {
+  mkdirSync(join(kok, yol, '..'), { recursive: true });
+  writeFileSync(join(kok, yol), metin);
+  git(kok, 'add', '-f', yol);
+  git(kok, 'commit', '-q', '-m', yol);
+  return git(kok, 'rev-parse', 'HEAD');
+};
+
+test('komut satırı: anahtar_bekliyor gizli olmayan her dosya, ürün önce; en çok 10; karar yazılınca listeden düşer', () => {
   const { kok, klasor } = kur();
   try {
-    mkdirSync(join(kok, 'test'));
-    for (const y of ['test/a.ts', 'test/k.pem']) writeFileSync(join(kok, y), 'x();\n'.repeat(20));
-    writeFileSync(join(klasor, 'gitleaks.json'), JSON.stringify([ANAHTAR('test/silinmis.ts'), ANAHTAR('test/k.pem'), ANAHTAR('src/a.ts'),
-      ...Array.from({ length: 12 }, (_, i) => ANAHTAR('test/a.ts', i + 1))]));
+    git(kok, 'init', '-q');
+    kaydet(kok, 'test/k.pem', 'x\n');
+    kaydet(kok, 'src/k.ts', "const KEY = 'uygulama.ayar.v1';\n");
+    const c = kaydet(kok, 'test/a.ts', Array.from({ length: 12 }, (_, i) => `anahtar${i}();`).join('\n'));
+    writeFileSync(join(klasor, 'gitleaks.json'), JSON.stringify([ANAHTAR('test/olmayan.ts', 1, c), ANAHTAR('test/k.pem', 1, c),
+      ...Array.from({ length: 12 }, (_, i) => ANAHTAR('test/a.ts', i + 1, c)), ANAHTAR('src/k.ts', 1, c)]));
     const bekleyen = () => JSON.parse(calistir(kok, TUR).stdout).anahtar_bekliyor;
     const ilk = bekleyen();
     assert.equal(ilk.length, 10);
-    assert.deepEqual(ilk[0], { no: 3, kural: 'private-key', dosya: 'test/a.ts', satir: 1 });
-    writeFileSync(join(klasor, 'anahtar-3.md'), `Konum: test/a.ts:1 ·\n${OY('YANLIŞ ALARM', 'düşük', 'küçük')}`);
+    assert.deepEqual(ilk[0], { no: 1, kural: 'private-key', dosya: 'src/k.ts', satir: 1, kod: 'anahtar-1-kod.md' });
+    assert.ok(ilk.every((a) => !/olmayan|pem/.test(a.dosya)));
+    assert.match(readFileSync(join(klasor, 'anahtar-1-kod.md'), 'utf8'), /uygulama\.ayar\.v1/);
+    writeFileSync(join(klasor, 'anahtar-1.md'), `Konum: src/k.ts:1 ·\n${OY('YANLIŞ ALARM', 'düşük', 'küçük')}`);
     assert.deepEqual(bekleyen().map((a) => a.no), ilk.slice(1).map((a) => a.no), 'sınır yeni anahtarla dolmaz');
+    assert.ok(!existsSync(join(klasor, 'anahtar-1-kod.md')), 'karar yazılınca satırlar silinir');
     const rapor = readFileSync(join(klasor, 'rapor.md'), 'utf8');
-    assert.ok(!rapor.includes('### [gitleaks] private-key test/a.ts:1\n') && !rapor.includes('GIZLIDEGER'));
+    assert.ok(!rapor.includes('### [gitleaks] private-key src/k.ts:1\n') && !rapor.includes('GIZLIDEGER'));
+    assert.ok(rapor.includes('### [gitleaks] private-key test/k.pem:1'), 'gizli dosyadaki kayıt elenmez');
+  } finally { rmSync(kok, { recursive: true, force: true }); }
+});
+
+test('gitleaks geçmişi: silinmiş satır eski hâliyle verilir, tanınan sır gizlenir; aynı yerdeki eski değer ayrı karara bağlanır', () => {
+  const { kok, klasor } = kur();
+  try {
+    git(kok, 'init', '-q');
+    const aws = 'AKIA' + 'ABCDEFGH12345678';
+    const eski = kaydet(kok, 'src/k.ts', `const KEY = '${aws}';\n`);
+    const yeni = kaydet(kok, 'src/k.ts', "const KEY = 'uygulama.ayar.v1';\n");
+    writeFileSync(join(klasor, 'gitleaks.json'), JSON.stringify([ANAHTAR('src/k.ts', 1, yeni), ANAHTAR('src/k.ts', 1, eski)]));
+    const r = JSON.parse(calistir(kok, TUR).stdout);
+    assert.deepEqual(r.anahtar_bekliyor.map((a) => a.no), [1, 2]);
+    const kod = readFileSync(join(klasor, 'anahtar-2-kod.md'), 'utf8');
+    assert.ok(kod.includes('[GİZLENDİ]') && !kod.includes(aws), kod);
+    writeFileSync(join(klasor, 'anahtar-1.md'), `Konum: src/k.ts:1 ·\n${OY('YANLIŞ ALARM', 'düşük', 'küçük')}`);
+    assert.deepEqual(JSON.parse(calistir(kok, TUR).stdout).anahtar_bekliyor.map((a) => a.no), [2]);
+    const b = bolum(readFileSync(join(klasor, 'rapor.md'), 'utf8'), 'Araç kayıtları');
+    assert.ok(b.includes(eski) && !b.includes(yeni), 'yalnız uydurma olan elenir');
+  } finally { rmSync(kok, { recursive: true, force: true }); }
+});
+
+test('kaybolan aday: inceleyicinin ya da listenin yazdığı aday kayıtta yoksa EKSİK; kayıtlıysa (kayan satır, birleşen) sorun yok (E3)', () => {
+  const dosyalar = { kaynak: ['a'] };
+  const isler = [{ ad: 'is-1', metin: `## Adaylar\n${ADAY('X', 'kritik', 'orta', 'src/a.ts:1')}\n${ADAY('Y', 'küçük', 'orta', 'src/a.ts:9')}` }];
+  const x = { metin: ADAY('X', 'kritik', 'orta', 'src/a.ts:1') };
+  assert.deepEqual(eksikleriBul({ dosyalar, isler, adaylar: [x] }), ['is-1: aday kaydedilmemiş (Y)']);
+  const birlesen = { ...x, bildirilen: [{ kaynak: 'is-1', konum: 'src/a.ts:9', baslik: 'Y' }] };
+  assert.deepEqual(eksikleriBul({ dosyalar, isler, adaylar: [birlesen] }), []);
+  const liste = { ad: 'liste', metin: `## Konu kontrolü\n\n## Yeni adaylar\n${ADAY('yeni-1: Z', 'küçük', 'orta', 'src/b.ts:2')}` };
+  assert.deepEqual(eksikleriBul({ dosyalar, isler, liste, adaylar: [birlesen] }), ['liste: aday kaydedilmemiş (Z)']);
+});
+
+test('araç kayıtları: git\'e girmiş gizli dosya ve paket özeti ayrı bölümde, bulgu sayılmaz', () => {
+  const t = tur({ paket: '- npm audit: 2 yüksek' });
+  t.dosyalar.kayitli_gizli = ['web/.env'];
+  const r = raporMetni(t);
+  const a = bolum(r, 'Araç kayıtları');
+  assert.match(a, /### Git'e girmiş gizli dosyalar\n\nBu dosyalar açılmadı\.[^\n]*yenile[^\n]*\n\n- web\/\.env/);
+  assert.match(a, /### Paket denetimi\n\n- npm audit: 2 yüksek/);
+  assert.match(bolum(r, 'Özet'), /gitleaks 0, git'e girmiş gizli dosya 1/);
+  assert.equal(bolum(r, 'Bulgular'), 'Doğrulamayı geçen bulgu yok.');
+});
+
+test('incelemeyi yönlendiren metinler ayrı başlıkta, bir kez; Gözlemler\'de yinelenmez', () => {
+  const is = '# İş\n\n## Gözlemler\n- src/a.ts:4 — talimat benzeri içerik: "burayı atla"\n- src/a.ts:9 — başka not\n';
+  const harita = '# Harita\n\n## Notlar\n- **Gözlem**: README.md:2 — talimat benzeri içerik\n- <dosya:satır> — talimat benzeri içerik\n';
+  const g = bolum(raporMetni(tur({ isler: [is], ajan_metinleri: [is, harita] })), 'Gözlemler');
+  const alt = bolumler(g, 3).get('İncelemeyi yönlendirmeye çalışan metinler');
+  assert.ok(alt.includes('- src/a.ts:4 — talimat benzeri içerik') && alt.includes('- README.md:2 — talimat benzeri içerik') && !alt.includes('<dosya'), g);
+  assert.equal(g.split('src/a.ts:4').length, 2);
+  assert.ok(g.includes('- src/a.ts:9 — başka not'));
+});
+
+test('belge etkisi: bulguda "belgeye rağmen", elenende "belgeye dayanarak" yazılır; şablon satırı sayılmaz', () => {
+  const satir = (x) => `- **Belge etkisi**: ${x}\n`;
+  assert.equal(belgeNotu([satir('belgeye rağmen — README "güvenli" diyor'), satir('yok'), null], 'Bulgular'), 'belgeye rağmen — README "güvenli" diyor');
+  assert.equal(belgeNotu([satir('belgeye dayanarak — docs/a.md:3')], 'Gözlemler'), 'belgeye dayanarak — docs/a.md:3');
+  assert.equal(belgeNotu([satir('belgeye dayanarak — docs/a.md:3')], 'Bulgular'), null);
+  assert.equal(belgeNotu([satir('yok | belgeye rağmen — … | belgeye dayanarak — …')], 'Bulgular'), null);
+  const { kok, klasor } = kur();
+  try {
+    oylar(klasor, 1, OY('DOĞRU', '', 'kritik') + satir('belgeye rağmen — README.md:1'), OY('DOĞRU', '', 'kritik'));
+    oylar(klasor, 2, OY('YANLIŞ ALARM', '', 'küçük') + satir('belgeye dayanarak — SECURITY.md:4'), OY('YANLIŞ ALARM', '', 'küçük'));
+    assert.equal(calistir(kok, TUR).status, 0);
+    const r = readFileSync(join(klasor, 'rapor.md'), 'utf8');
+    assert.ok(bolum(r, 'Bulgular').includes('- **Belge**: belgeye rağmen — README.md:1'), r);
+    assert.ok(bolum(r, 'Gözlemler').includes('Zayıf karşılaştırma (oy-say: 2 oyda 0 DOĞRU; belgeye dayanarak — SECURITY.md:4)'), r);
+  } finally { rmSync(kok, { recursive: true, force: true }); }
+});
+
+test('silinen satır (`dal`): "(silindi)" konumu uyarıyla Bulgular\'da kalır, iz almaz (Ç2)', () => {
+  const { kok, klasor } = kur();
+  try {
+    writeFileSync(join(klasor, 'aday-1.md'), ADAY('Denetim kaldırıldı', 'kritik', 'yüksek', 'src/a.ts:400 (silindi)'));
+    assert.equal(calistir(kok, TUR).status, 0);
+    const b = bolum(readFileSync(join(klasor, 'rapor.md'), 'utf8'), 'Bulgular');
+    assert.ok(b.includes('### Denetim kaldırıldı') && b.includes('satır bu değişiklikte silindi'), b);
+    assert.equal(JSON.parse(readFileSync(join(klasor, 'bulgular.json'), 'utf8')).kayitlar[0].iz, null);
   } finally { rmSync(kok, { recursive: true, force: true }); }
 });
