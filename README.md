@@ -15,7 +15,7 @@ Sonra kendi projende yapay zekâ aracını aç ve yaz:
 
 | Araç | Komut | Durum |
 | --- | --- | --- |
-| Claude Code | `/guvenlik-turu dal` | Tam tur denendi |
+| Claude Code | `/guvenlik-turu dal` | Önceki sürümde tam tur denendi; 2027-01-01 sürümünde henüz denenmedi |
 | Gemini (`agy`) | `/guvenlik-turu dal` | Bağlantı denendi, tam tur denenmedi |
 | OpenCode (`opencode` v2) | `/guvenlik-turu dal` | Bağlantı denendi, tam tur denenmedi |
 | Codex | önce `/hooks` ile kancaya güven ver, sonra `$guvenlik-turu dal` | Henüz denenmedi, resmî belgelere göre yazıldı |
@@ -24,19 +24,19 @@ Tek komut yeter: başta bir kez onayını ister, sonra rapora kadar durmaz. Proj
 
 Betik yalnız dosya kopyalar. Var olan ayar dosyalarını silmez, eksik kayıtları ekler. Yalnız bir araç için kurmak istersen sonuna adını yaz: `claude`, `gemini`, `codex` ya da `opencode`. Güncellemek için `git pull` yapıp betiği yeniden çalıştır. Windows'ta denenmedi.
 
-**English:** A security review team for AI coding tools. It reads your code, verifies each finding and writes one report; it never changes your code. Install with the two commands above (they only copy files), then run `/guvenlik-turu dal` in Claude Code, Antigravity CLI, or OpenCode (v2), or `$guvenlik-turu dal` in Codex (trust the hook with `/hooks` first). Scopes: `dal` = current branch, `commit` = last commit, `<folder>`, `tam` = whole repo. Instructions and reports are in Turkish. The Codex connection has not been tested yet.
+**English:** A security review team for AI coding tools. It reads your code, verifies each finding and writes one report; it never changes your code. Install with the two commands above (they only copy files), then run `/guvenlik-turu dal` in Claude Code, Antigravity CLI, or OpenCode (v2), or `$guvenlik-turu dal` in Codex (trust the hook with `/hooks` first). Scopes: `dal` = current branch, `commit` = last commit, `<folder>`, `tam` = whole repo. Levels: `derin` = deep (default), `hafif` = light and cheap. Instructions and reports are in Turkish. The Codex connection has not been tested yet.
 
 ## Nasıl çalışır
 
-1. **Tanıcı** projeyi okur, profili `.claude/guvenlik/profil.md` dosyasına yazılır (her turun başında yenilenir, ucuz modelle). Neyi dışarıda bıraktığı raporda nedeniyle yazar.
-2. **Harita** (yalnız `tam` ya da klasörde `derin`) kodu en çok 6 parçaya böler, her parçaya tehdit notu yazar. `dal`da harita yoktur: değişen dosyalar 25'erlik gruplara bölünür (en çok 6). Adı `test` ya da `build` gibi olan klasörlerin gerçek uygulama kodu olup olmadığına da bakar (harita yoksa buna inceleyici bakar).
+1. **Tanıcı** projeyi okur, profili `.claude/guvenlik/profil.md` dosyasına yazılır (her turun başında yenilenir; Claude Code'da ucuz modelle). Neyi dışarıda bıraktığı raporda nedeniyle yazar.
+2. **Harita** (yalnız `tam` ya da klasörde `derin`) kodu en çok 6 parçaya böler, her parçaya tehdit notu yazar. `dal` ve `commit`te harita yoktur: `derin`de değişen dosyalar 25'erlik gruplara bölünür (en çok 6). Adı `test` ya da `build` gibi olan klasörlerin gerçek uygulama kodu olup olmadığına da bakar (harita yoksa buna inceleyici bakar).
 3. **İnceleyici** (`hafif`: tek inceleyici; `derin`: parça ya da grup başına bir) claude-security'nin araştırmacısı gibi listesiz arar: girdiyi tehlikeli noktaya kadar izler (enjeksiyon, kimlik ve yetki, bellek, kripto ve sırlar, ve her tür açık).
-4. **Son inceleyici** (yalnız `derin`, bir tane). `tam` ve klasörde *ikinci bakış*: yarım kalan şüphelere, okunmayan dosyalara, bulunan açıkların çevresine, parçaların sınırlarına ve test dosyalarında unutulmuş sırlara bakar. `dal`da *dışarı bakış*: değişikliğin, onu çağıran ve yazdığı veriyi okuyan öteki kodda neyi bozduğuna bakar.
+4. **Son inceleyici** (yalnız `derin`, bir tane). `tam` ve klasörde *ikinci bakış*: yarım kalan şüphelere, okunmayan dosyalara, bulunan açıkların çevresine, parçaların sınırlarına ve test dosyalarında unutulmuş sırlara bakar. `dal` ve `commit`te *dışarı bakış*: değişikliğin, onu çağıran ve yazdığı veriyi okuyan öteki kodda neyi bozduğuna bakar.
 5. **Liste** (sonda, tek ajan) bizim farkımızdır: bulunan adayları görür, 9 ortak konuyu ve projeye uyan ek paketleri (API, LLM, ajan/MCP, mobil, C/C++, CI) tek tek kapatır, yalnız yeni adayları ekler. Ana akış listeye bağlı değildir: çıkarılırsa yalnız bu adım düşer.
 6. **Doğrulayıcı** her adayı yeniden izler; "doğru" demek için dört soruya kodda kanıtlı "evet" gerekir (kod bunu yapıyor mu, üründe mi, güvenilmeyen biri ulaşabiliyor mu, saldırgan yeni bir şey kazanıyor mu). Küçük dışındaki adaylara önce 2 doğrulayıcı bakar; üçüncü bir oy sonucu değiştirebilecekse 3. çağrılır. Oyları bir betik (`oy-say.mjs`) sayar; en az 2 "doğru" alan rapora girer (küçük adaylarda tek doğrulayıcı). Kararı okunamayan bir dosya engellediyse aday elenmez, raporda "elle bakılmalı" başlığında durur ve tarama EKSİK sayılır. Aynı hatadan doğan adaylar tek bulguda toplanır, yolları altında yazar.
 7. Ayrıca: `npm audit` (paket açıkları), `gitleaks` (git geçmişinde sızmış sır, kuruluysa; bulunanın gerçek bir anahtar olup olmadığına bir doğrulayıcı bakar, emin olunamayan silinmez) ve git'e girmiş `.env`/anahtar dosyaları için uyarı (dosya açılmaz). Bunlar raporda "Araç kayıtları" bölümündedir, bulgu sayısına girmez.
 
-Önem dört basamaktır: `kritik` (ağır, önünde engel yok), `ciddi` (ağır, tek engel var), `önemli`, `küçük`. Ajanlar senin oturumunun modeliyle, `medium` düşünme düzeyinde çalışır; yalnız tanıcı daha ucuz bir model kullanır.
+Önem dört basamaktır: `kritik` (ağır, önünde engel yok), `ciddi` (ağır, tek engel var), `önemli`, `küçük`. Claude Code'da ajanlar senin oturumunun modeliyle, `medium` düşünme düzeyinde çalışır; yalnız tanıcı daha ucuz bir model kullanır. Öteki araçlarda tanıcıya ayrı model ayarlanmamıştır; `medium` ayarı Codex'te de vardır, Gemini ve OpenCode'da yoktur.
 
 Aynı kapsamda (`tam` ya da aynı klasör) yeniden tur yaptığında önceki raporun bulgularından kodu değişmemiş olanlar yeniden doğrulanır (claude-security'deki gibi). Raporda olmayan bir bulgu düzelmiş sayılmaz; düzelttiğini kontrol etmek için o kodu yeniden incelet.
 
@@ -67,7 +67,15 @@ Bu liste yalnız Claude'un dosya okuma araçlarını durdurur; bazı kabuk komut
 
 ### Gemini (Antigravity CLI), Codex ve OpenCode
 
-Asıl sistem yine `.claude/` içindedir; `.agents/`, `.codex/` ve `.opencode/` klasörlerindeki küçük dosyalar bu araçları oraya yönlendirir. Claude Code'un kurulu olması gerekmez.
+Asıl sistem yine `.claude/` içindedir; `.agents/`, `.codex/` ve `.opencode/` klasörlerindeki küçük dosyalar bu araçları oraya yönlendirir. Claude Code'un kurulu olması gerekmez. Klasör adlarını araçlar belirler:
+
+| Araç | Beceri | Ajanlar | Kanca |
+| --- | --- | --- | --- |
+| Gemini (`agy`) | `.agents/skills/` | `.agents/agents/` | `.agents/hooks.json` |
+| Codex | `.agents/skills/` (Gemini ile ortak) | `.codex/agents/` | `.codex/hooks.json` |
+| OpenCode | `.opencode/skills/` | `.opencode/agents/` | `.opencode/plugins/` |
+
+Kaynak: [Antigravity](https://antigravity.google/docs/skills) ve [Codex](https://learn.chatgpt.com/docs/build-skills) belgeleri.
 
 1. `kur.mjs` kullanmıyorsan: `.claude/` ile birlikte, Gemini için `.agents/`, Codex için hem `.agents/` hem `.codex/`, OpenCode için `.opencode/` klasörünü projene kopyala. Projede zaten `hooks.json` varsa üzerine yazma, içindeki kaydı ekle (OpenCode `opencode.json` gerektirmez; `.opencode/plugins/guvenlik-turu.js` kendiliğinden yüklenir).
 2. Aracı proje kökünde aç; klasöre ve kancalara güven ver (Codex kancayı sen onaylamadan çalıştırmaz: `/hooks`).
@@ -87,12 +95,19 @@ Testler: `node --test kur.testi.mjs .claude/hooks/*.testi.mjs .claude/skills/guv
 | Komut | Ne inceler | Varsayılan düzey |
 | --- | --- | --- |
 | `dal` | Ana daldan bu yana değişen kod (commit edilmemiş değişiklikler, yeni ve silinen dosyalar dahil) + onu kullanan kod (en çok 30 dosya) | `derin` |
-| `commit` | Yalnız son commit (ve kaydedilmemiş değişiklikler) | `derin` |
+| `commit` | Yalnız son commit (ve commit edilmemiş değişiklikler) + onu kullanan kod (en çok 30 dosya) | `derin` |
 | `<klasör>` | O klasör + onu kullanan kod | `derin` |
 | `tam` | Bütün proje | `derin` |
 | `devam` | Yarım kalan turu sürdürür | — |
 
-Düzeyi elle seçebilirsin: `dal hafif`, `src/api hafif`. Değişikliğin yalnız bir klasörü için: `dal --klasor src/api`. Kapsam yazmazsan seçenekleri boyutlarıyla gösterip birini önerir. Onay sorusunda istersen projenle ilgili bir not ya da en çok 10 dosya yolu verebilirsin. En çok 5 dosyalık klasörde `derin` istesen de tek inceleyici çalışır. Bilgisayarındaki o anki kod incelenir: commit ya da `git add` gerekmez; `.gitignore`'daki dosyalar (ör. `.env`) incelenmez. Tur bitince `/clear` yaz (tur kapısı normal işleri engeller).
+Kapsam *nereye* bakılacağını, düzey *ne kadar ayrıntılı* bakılacağını seçer:
+
+| Düzey | Nasıl çalışır | Ne zaman |
+| --- | --- | --- |
+| `derin` | İş parçalara ya da gruplara bölünür, her birine bir inceleyici bakar, sonda bir inceleyici daha bakar | Varsayılan; birleştirmeden ya da yayından önce |
+| `hafif` | Tek inceleyici bakar; daha ucuzdur, daha çok şey kaçırabilir | Küçük değişiklikte hızlı kontrol |
+
+Tanıcı, liste ve doğrulayıcı iki düzeyde de çalışır. ("Ne zaman" sütunu bizim önerimizdir, kaynaksız.) Düzeyi kapsamdan sonra yaz: `dal hafif`, `src/api hafif`. Değişikliğin yalnız bir klasörü için: `dal --klasor src/api`. Kapsam yazmazsan seçenekleri boyutlarıyla gösterip birini önerir. Onay sorusunda istersen projenle ilgili bir not ya da en çok 10 dosya yolu verebilirsin. En çok 5 dosyalık klasörde `derin` istesen de tek inceleyici çalışır. Bilgisayarındaki o anki kod incelenir: commit ya da `git add` gerekmez; `.gitignore`'daki dosyalar (ör. `.env`) incelenmez. Tur bitince `/clear` yaz (tur kapısı normal işleri engeller).
 
 Projeye özel her şey projenin `.claude/guvenlik/` klasörüne yazılır (profil, raporlar); bu klasördeki sistem genel kalır. Tur her rapor klasörüne kendiliğinden (`baslat.mjs`) bir `.gitignore` koyar; raporlar açıkların ayrıntısını taşıdığı için commit'e girmez. Bir raporu depoda tutmak istersen o klasördeki `.gitignore`'u sil.
 
