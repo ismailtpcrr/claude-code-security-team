@@ -22,7 +22,7 @@ user-invocable: false
 
 ## Atlanan madde kuralı
 
-Bir konu veya paket maddesi atlanıyorsa gerekçesi yazılır: "uygulanmaz, çünkü …" (kanıt: dosya veya profil satırı). Gerekçesiz atlama yok. Atlananlar raporun `Kapsam` bölümünde, gerekçeleriyle birlikte tek yerde toplanır. Konu kontrolünde (liste ajanı) her konu için ya aday, ya `YOK — <neden>`, ya da kodda görülemiyorsa `doğrulanamadı — <neden>` yazılır.
+Bir konu veya paket maddesi atlanıyorsa gerekçesi yazılır: "uygulanmaz, çünkü …" (kanıt: dosya veya profil satırı). Gerekçesiz atlama yok. Atlananlar raporda gerekçeleriyle yazılır: inceleyicininkiler `Kapsam`, listeninkiler `Ek liste kontrolü` bölümünde. Konu kontrolünde (liste ajanı) her konu için ya aday, ya `YOK — <neden>`, ya da kodda görülemiyorsa `doğrulanamadı — <neden>` yazılır.
 
 ## Önem ve güven
 

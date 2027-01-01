@@ -178,7 +178,8 @@ export function turGirdileri(klasor) {
     liste = { ad: 'liste', verilen: kaynak, okunan: metin === null ? null : okunanlar(metin), metin };
   }
 
-  const ciktilar = [...isler, ...(liste ? [liste] : [])].map(({ ad, verilen, okunan }) => ({ ad, verilen, okunan }));
+  // Liste ek bir bakıştır: okudukları ana incelemenin okuma hesabını değiştirmez, raporda kendi bölümünde yazar. (kullanıcı kararı 2027-01-01)
+  const ciktilar = isler.map(({ ad, verilen, okunan }) => ({ ad, verilen, okunan }));
   return { durum, dosyalar, isler, liste, kapsam: kapsamSay({ kaynak, parcalar, ciktilar }) };
 }
 

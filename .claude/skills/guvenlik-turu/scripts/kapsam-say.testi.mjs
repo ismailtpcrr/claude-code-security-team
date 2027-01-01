@@ -106,13 +106,14 @@ function kur(durumEk = {}, dosyalarEk = {}) {
   writeFileSync(join(klasor, 'dosyalar.json'), JSON.stringify(dosyalar));
   writeFileSync(join(klasor, 'is-1.md'), '# İş\n\n## Adaylar\nAday yok.\n\n## Okunan dosyalar\n- src/api/a.ts\n');
   writeFileSync(join(klasor, 'is-2.md'), '# İş\n\n## Adaylar\nAday yok.\n');
-  writeFileSync(join(klasor, 'liste.md'), '# Son liste denetimi\n\n## Okunan dosyalar\n- src/yalniz.ts\n');
+  // Listenin okuduğu dosya ana incelemenin hesabını değiştirmez: src/web/b.ts yine okunmadı sayılır.
+  writeFileSync(join(klasor, 'liste.md'), '# Son liste denetimi\n\n## Okunan dosyalar\n- src/yalniz.ts\n- src/web/b.ts\n');
   return { kok, klasor };
 }
 
 const calistir = (kok, ...arg) => spawnSync('node', [BETIK, ...arg], { cwd: kok, encoding: 'utf8' });
 
-test('komut satırı: durum.json, dosyalar.json, iş ve liste çıktılarından hesaplar', () => {
+test('komut satırı: durum.json, dosyalar.json ve iş çıktılarından hesaplar; liste sayılmaz', () => {
   const { kok } = kur();
   try {
     const r = calistir(kok, TUR);

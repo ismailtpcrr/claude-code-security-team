@@ -21,7 +21,7 @@ Her tur kendi klasöründe: `T` = `.claude/guvenlik/raporlar/<YYYY-AA-GG>-<SSDD>
 - `ozet.md`, `elle-kontrol.md` (yöneticinin iki metni; `rapor.mjs` rapora koyar)
 - `onceki-K.md` (önceki rapordan taşınan aday; `baslat.mjs` yazar, yalnız `tam`/klasör)
 - `rapor.md` (rapor; `rapor.mjs` yazar)
-- `bulgular.json` (`{ tam, eksik_nedenleri, kayitlar }`: tarama tam mı ve rapora giren adayların kaydı, kod iziyle; `tam: false` ise sonraki tur bu raporu "önceki rapor" saymaz; `rapor.mjs` yazar, sonraki turun `baslat.mjs`'i okur)
+- `bulgular.json` (`{ tam, eksik_nedenleri, kayitlar }`: tarama tam mı ve rapora giren adayların kaydı, kod iziyle, listeden gelende `liste: true`; `tam: false` ise sonraki tur bu raporu "önceki rapor" saymaz; `rapor.mjs` yazar, sonraki turun `baslat.mjs`'i okur)
 Sırlar turun sonunda `rapor.mjs` tarafından klasörün tamamında `gizle.mjs` kalıplarıyla temizlenir. Klasör rapordan sonra kalır; eski turlar birbirine karışmaz.
 
 ## durum.json
@@ -46,7 +46,7 @@ Sırlar turun sonunda `rapor.mjs` tarafından klasörün tamamında `gizle.mjs` 
     { "no": 1, "parca": "<parça-1>", "dosya": "is-1.md", "durum": "bitti" }
   ],
   "adaylar": [
-    { "no": 1, "bulan": "önceki rapor | inceleyici | ikinci bakış | dışarı bakış | liste", "liste_no": "<yalnız liste: K ya da [K, …]>", "dosya": "aday-1.md", "bildirilen": [{ "kaynak": "is-1", "konum": "<yol:satır>", "baslik": "…" }], "dogrulamalar": ["dogrulama-1-1.md"], "oy_sonucu": { "sonuc": "…", "karar": "…", "guven": "yüksek", "onem": "…", "oy": 2, "dogru": 2, "neden": "…" }, "durum": "bekliyor" }
+    { "no": 1, "bulan": "önceki rapor | önceki rapor (liste) | inceleyici | ikinci bakış | dışarı bakış | liste", "liste_no": "<yalnız liste: K ya da [K, …]>", "dosya": "aday-1.md", "bildirilen": [{ "kaynak": "is-1", "konum": "<yol:satır>", "baslik": "…" }], "dogrulamalar": ["dogrulama-1-1.md"], "oy_sonucu": { "sonuc": "…", "karar": "…", "guven": "yüksek", "onem": "…", "oy": 2, "dogru": 2, "neden": "…" }, "durum": "bekliyor" }
   ],
   "liste": { "dosya": "liste.md", "durum": "bitti | donmedi | bekliyor" },
   "kok_nedenler": [{ "neden": "<tek cümle, dosya:satır>", "adaylar": [3, 14] }],
@@ -56,12 +56,12 @@ Sırlar turun sonunda `rapor.mjs` tarafından klasörün tamamında `gizle.mjs` 
 ```
 `bicim`: turun biçimi, `baslat.mjs` seçer. `tek`: bir inceleyici (`hafif`, en çok 5 dosyalık klasör, yalnız arka plan dosyası). `grup`: `dal derin`; 25 dosyalık gruplar, en çok 6 (claude-security'de 12; bizde az ajan için 6, bizim kararımız, kaynaksız) + `dışarı bakış`. `harita`: `tam`/klasör `derin`. `null`: incelenecek dosya yok.
 `parcalar[].dosyalar`: parçanın son dosya listesi (harita birleştirmesinden sonra); `tek`te alan yok (= tüm `kaynak`); `grup`u `baslat.mjs` yazar. Kapsam betiği okur; `dal`da değişen arka plan dosyaları da okunmalıdır.
-`adaylar`: `adaylar.mjs` yazar (elle ekleme yok). `bulan`: adayı bildiren ajan türleri, virgülle. `bildirilen`: her bildirim ayrı kayıttır; rapor kaç ajanın bildirdiğini ve hiçbir adayın kaybolmadığını buradan denetler. Betik yeniden çalıştırılabilir: kayıtlı bildirim ikinci kez eklenmez, oyu alınmış adayın metni değişmez.
+`adaylar`: `adaylar.mjs` yazar (elle ekleme yok). `bulan`: adayı bildiren ajan türleri, virgülle; yalnız `liste` ya da `önceki rapor (liste)` ise aday raporun "Ek liste kontrolü" bölümüne gider. `liste_bildirimleri` (varsa): listenin ana incelemenin adayıyla aynı satır için yazdığı; adayı değiştirmez, `bulan`a eklenmez. `bildirilen`: her bildirim ayrı kayıttır; rapor kaç ajanın bildirdiğini ve hiçbir adayın kaybolmadığını buradan denetler. Betik yeniden çalıştırılabilir: kayıtlı bildirim ikinci kez eklenmez, oyu alınmış adayın metni değişmez.
 `oy_sonucu`: `oy-say.mjs` çıktısı, JSON nesnesi olarak aynen (metin değil); oy sayılmadıysa `null`. `devam` ve yönetici içindir: `rapor.mjs` oyları dosyalardan yeniden sayar, fark varsa dosyalar geçerlidir ve Kapsam'a yazılır.
 `kaydedilmemis`: tur başında commit edilmemiş değişiklik var mıydı (raporun başındaki Commit satırı).
 `onceki`: `baslat.mjs`; `{ "rapor": "<önceki tur klasörü>", "toplam": <bulgu>, "alinan": <taşınan> }` ya da `null` (önceki rapor yok ya da `dal`). Taşınanlar `adaylar`ın başında `onceki-K.md` ile durur. Bir bulgu, dosyası bu turun listesinde ve satırı üstteki ve alttaki 3 komşu satırla birlikte (sha256 izi) dosyada tek bir yerde duruyorsa taşınır, satırı yeni yerine göre güncellenir. Kimlik bilgisi bulgusu (CWE-798, 259, 321) ve sır içeren satır taşınmaz (iz yazılmaz). Rapor "bu raporda olmayan bir bulgu düzelmiş sayılmaz" der (fikir: claude-security `scripts/lib/last_report.py`, `scripts/save_result.py`; izin biçimi ve kimlik kuralı bizim kararımız, kaynaksız).
 `isler`: parça başına bir inceleyici; `bicim: harita`da ayrıca `"parca": "ikinci bakış"`, `bicim: grup`ta `"parca": "dışarı bakış"` (3b2; bu adlar `parcalar`da yoktur). Bu iş yoksa rapor EKSİK olur. `devam`da çıktısı kayıtlıysa yeniden çağrılmaz.
-`liste`: 3c'deki liste ajanı; `devam` `bitti` olanı yeniden çağırmaz. Adaylardaki `bulan` rapordaki `Bulan` satırına, `liste_no` konu tablosundaki `yeni-K` eşlemesine gider.
+`liste`: 3c'deki liste ajanı; `devam` `bitti` olanı yeniden çağırmaz. Dönmemesi ya da eksik kalması taramayı EKSİK yapmaz. Adaylardaki `bulan` rapordaki `Bulan` satırına, `liste_no` konu tablosundaki `yeni-K` eşlemesine gider.
 `kok_nedenler`: 4b; `null` = daha bakılmadı, `[]` = bakıldı, ortak neden yok. Listedeki ilk aday bulgunun kendisi, ötekiler onun yollarıdır. Rapora girmeyen aday numarası, kimlik bilgisi adayı ve tek üyeli grup betikte düşer. `bulgular.json` her adayı ayrı tutar (sonraki turda ayrı ayrı doğrulanır).
 `harita`: yalnız `bicim: harita`da dolar (harita ajanı dönmediyse `null` kalır); `devam` var olan haritayı yeniden kullanır. `baglam_kisaltildi`: 1d'de bağlam 30 dosyada kesildiyse `true`.
 `kapsam_notlari`: turda "Kapsam'a yaz" denen her not (dönmeyen ajan, bağlam kısaltıldı, kullanıcı notu, paket denetiminin yapılamaması, uygulanmayan adım, gizleme başarısız); rapor betiği yazar.

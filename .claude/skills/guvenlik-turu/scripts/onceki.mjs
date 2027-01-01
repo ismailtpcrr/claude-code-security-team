@@ -82,6 +82,9 @@ export function oncekiRaporBul(raporlarKlasoru, kapsam) {
   return null;
 }
 
+// Önceki raporun liste bölümünden taşınan adayın `bulan` değeri: bu turda da ayrı bölümde kalır.
+export const ONCEKI_LISTE = 'önceki rapor (liste)';
+
 // Taşınacak kayıtlar: dosyası `izinli` kümesinde (yeni turun kaynak + arka plan listesi; gizli dosya orada olamaz) ve izi dosyada
 // tam bir yerde. `oku(dosya)` metin ya da null döndürür; izinli olmayan dosya hiç okunmaz.
 export function tasinacaklar(kayitlar, oku, izinli) {

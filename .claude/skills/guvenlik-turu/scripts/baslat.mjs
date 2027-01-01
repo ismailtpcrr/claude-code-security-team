@@ -23,7 +23,7 @@ import {
 } from 'node:fs';
 import { join, posix, sep } from 'node:path';
 import { profilDesenleri, kapsamDisiKalemleri, kayitliGizliler, suz, sistemMi, gizliMi, paketKlasorleri, adaGoreKlasor, adaGoreKlasorler } from './dosya-listesi.mjs';
-import { oncekiRaporBul, tasinacaklar, konumuGuncelle } from './onceki.mjs';
+import { ONCEKI_LISTE, oncekiRaporBul, tasinacaklar, konumuGuncelle } from './onceki.mjs';
 import { farkBol, degisiklikMetni } from './degisiklik.mjs';
 import { duzeltmeMi, dosyalariAyir, gecmisSec } from './gecmis.mjs';
 import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
@@ -500,7 +500,7 @@ function baslat(kok, { kapsam, seviye, anaDal, dalKlasoru = null }, simdi = new 
     isler: [],
     onceki,
     adaylar: tasinan.map((x, i) => ({
-      no: i + 1, bulan: 'önceki rapor', dosya: `onceki-${i + 1}.md`, dogrulamalar: [], oy_sonucu: null, durum: 'bekliyor',
+      no: i + 1, bulan: x.kayit.liste ? ONCEKI_LISTE : 'önceki rapor', dosya: `onceki-${i + 1}.md`, dogrulamalar: [], oy_sonucu: null, durum: 'bekliyor',
     })),
     liste: null,
     kok_nedenler: null,

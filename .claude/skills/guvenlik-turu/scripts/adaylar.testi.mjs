@@ -85,17 +85,21 @@ test('topla: numaralar, aynı satırı tek aday yapar, kimin bulduğunu ve sıra
   assert.deepEqual([d.durum(), d.oku('aday-2.md')], once);
 });
 
-test('topla: liste sonradan eklenir, liste_no yazılır; oyu alınmış adayın metni değişmez', (t) => {
+test('topla: liste sonradan eklenir; ana adayın metnine, önemine ve bulanına dokunmaz, yazdığı ayrı kayıtta durur', (t) => {
   const liste = `# L\n\n## Konu kontrolü\n\n## Yeni adaylar\n${ADAY('yeni-1: Aynı', 'src/a.ts:3', { onem: 'kritik' })}\n${ADAY('yeni-2: Yeni', 'src/b.ts:9')}`;
   const d = kur(t, { isler: [['tek', IS(ADAY('Bir', 'src/a.ts:3'))]], liste });
   topla(d.klasor, d.kok);
   const once = d.oku('aday-1.md');
-  writeFileSync(join(d.klasor, 'dogrulama-1-1.md'), 'oy');
   d.durumYaz({ adaylar: d.durum().adaylar, liste: { dosya: 'liste.md', durum: 'bitti' } });
   const r = topla(d.klasor, d.kok);
-  assert.deepEqual([r.yeni, r.birlesen], [[2], [1]]);
+  assert.deepEqual([r.yeni, r.birlesen], [[2], []]);
   assert.equal(d.oku('aday-1.md'), once);
-  assert.deepEqual(d.durum().adaylar.map((a) => [a.bulan, a.liste_no]), [['inceleyici, liste', [1]], ['liste', 2]]);
+  assert.deepEqual(d.durum().adaylar.map((a) => [a.bulan, a.liste_no]), [['inceleyici', [1]], ['liste', 2]]);
+  assert.equal(d.durum().adaylar[0].bildirilen.length, 1);
+  assert.deepEqual(d.durum().adaylar[0].liste_bildirimleri, [{ kaynak: 'liste', konum: 'src/a.ts:3', baslik: 'Aynı', onem: 'kritik', cwe: ['CWE-89'] }]);
+  const hal = d.durum();
+  assert.deepEqual(topla(d.klasor, d.kok).yeni, []);
+  assert.deepEqual(d.durum(), hal, 'ikinci çalıştırma bir şey eklemez');
 });
 
 test('topla: önceki rapordan taşınan adayla aynı satır birleşir', (t) => {
@@ -126,4 +130,30 @@ test('komut satırı: JSON yazar; yanlış klasör 2, durum.json yoksa 1', (t) =
   rmSync(join(d.klasor, 'durum.json'));
   assert.equal(calistir(TUR).status, 1);
   assert.ok(existsSync(join(d.klasor, 'aday-1.md')));
+});
+
+test('topla: oyu alınmış adayın metni ikinci bildirimle değişmez', (t) => {
+  const d = kur(t, { isler: [['p1', IS(ADAY('Bir', 'src/a.ts:3'))], ['ikinci bakış', IS(ADAY('Aynı', 'src/a.ts:3', { onem: 'kritik' }))]] });
+  const isler = d.durum().isler;
+  d.durumYaz({ isler: isler.slice(0, 1) });
+  topla(d.klasor, d.kok);
+  const once = d.oku('aday-1.md');
+  writeFileSync(join(d.klasor, 'dogrulama-1-1.md'), 'oy');
+  d.durumYaz({ isler, adaylar: d.durum().adaylar });
+  assert.deepEqual(topla(d.klasor, d.kok).birlesen, [1]);
+  assert.equal(d.oku('aday-1.md'), once);
+  assert.equal(d.durum().adaylar[0].bulan, 'inceleyici, ikinci bakış');
+});
+
+test('topla: listenin adayını sonra bir inceleyici de yazarsa aday ana incelemenin olur, metin inceleyicinindir', (t) => {
+  const liste = `# L\n\n## Yeni adaylar\n${ADAY('yeni-1: Listeden', 'src/a.ts:3', { onem: 'kritik' })}`;
+  const d = kur(t, { isler: [['tek', IS(ADAY('Bir', 'src/a.ts:3', { onem: 'küçük' }))]], liste });
+  const isler = d.durum().isler;
+  d.durumYaz({ isler: [], liste: { dosya: 'liste.md', durum: 'bitti' } });
+  topla(d.klasor, d.kok);
+  assert.equal(d.durum().adaylar[0].bulan, 'liste');
+  d.durumYaz({ isler, adaylar: d.durum().adaylar, liste: { dosya: 'liste.md', durum: 'bitti' } });
+  assert.deepEqual(topla(d.klasor, d.kok).birlesen, [1]);
+  assert.match(d.oku('aday-1.md'), /^### Bir\n[^]*Önem\*\*: küçük/);
+  assert.deepEqual([d.durum().adaylar[0].bulan, d.durum().adaylar[0].liste_bildirimleri.length], ['inceleyici', 1]);
 });

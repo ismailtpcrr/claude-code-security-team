@@ -2,13 +2,14 @@
 // Kullanım (proje kökünden): node .claude/skills/guvenlik-turu/scripts/adaylar.mjs .claude/guvenlik/raporlar/<tur klasörü>
 // Okur: durum.json, dosyalar.json, isler[].dosya (`## Adaylar`), liste.dosya (`## Yeni adaylar`) ve adayların gösterdiği kaynak dosyalar
 // (gizli dosya okunmaz). Yazar: aday-N.md ve durum.json `adaylar`. Yeniden çalıştırılabilir: toplanmış aday ikinci kez eklenmez.
-// Çıktı: {"yeni":[no…],"birlesen":[no…],"atlanan":[başlık…],"sira":[{no,onem,oy}…],"oy_sayisi":N}; `sira` doğrulama sırasıdır (ağır olan önce).
+// Çıktı: {"yeni":[no…],"birlesen":[no…],"atlanan":[başlık…],"sira":[{no,onem,oy}…],"oy_sayisi":N}; `sira` doğrulama sırasıdır (ana inceleme önce, listeninkiler
+// sonda; kendi içinde ağır olan önce).
 // Fikir: claude-security adayları model değil kod toplar; aynı dosya ve satırı tek aday yapar, yüksek önem ve güven kalır, öteki CWE
 // eklenir (workflows/scan.js); satırı alıntının dosyadaki en yakın yerine oturtur (scripts/lib/source.py). Kod kopyalanmadı.
 import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bloklar, bolumler, dosyaAlani, metinOku, turGirdileri, turKlasoru, RAPOR_DIZINI } from './kapsam-say.mjs';
-import { konumAyir } from './onceki.mjs';
+import { ONCEKI_LISTE, konumAyir } from './onceki.mjs';
 import { GUVEN_SIRASI, ONEM_SIRASI, adayGuveniOku, adayOnemiOku } from './oy-say.mjs';
 import { gizliMi, profilDesenleri } from './dosya-listesi.mjs';
 import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
@@ -16,6 +17,13 @@ import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 // Parçası olmayan iki işin durum.json `isler[].parca` adı.
 export const IKINCI_BAKIS = 'ikinci bakış'; // haritalı tur
 export const DIS_BAKIS = 'dışarı bakış'; // gruplu `dal` turu
+
+// Yalnız liste ajanından gelen aday mı? Liste ek bir bakıştır: bulduğu, raporun ayrı bölümünde durur; ana bulguları, sayıları ve tarama
+// durumunu değiştiremez. Bir inceleyici de bildirdiyse aday ana incelemenindir. (kullanıcı kararı 2027-01-01; bizim farkımız, kaynaksız)
+export const listedenMi = (a) => {
+  const b = String(a?.bulan ?? '').split(', ').filter(Boolean);
+  return b.length > 0 && b.every((x) => x === 'liste' || x === ONCEKI_LISTE);
+};
 
 const dizi = (x) => (Array.isArray(x) ? x : []);
 const tekSatir = (s) => String(s ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
@@ -53,7 +61,7 @@ const ayniKayit = (k, a) => k?.kaynak === a.kaynak && k?.konum === a.ham && k?.b
 
 // Ajanların yazdığı ama adaylara geçmemiş kayıtlar (rapor.mjs bunlarla taramayı EKSİK sayar): kayıp aday sessiz kalmasın.
 export function toplanmayanlar(ciktilar, adaylar) {
-  const kayitlar = dizi(adaylar).flatMap((a) => dizi(a?.bildirilen));
+  const kayitlar = dizi(adaylar).flatMap((a) => [...dizi(a?.bildirilen), ...dizi(a?.liste_bildirimleri)]);
   const yerler = new Set(dizi(adaylar).map((a) => yerAdi(konumu(String(a?.metin ?? '')).yer)).filter(Boolean));
   return ciktiAdaylari(ciktilar).flatMap(({ ad, bulunan, eksik }) => [
     ...bulunan.filter((a) => !kayitlar.some((k) => ayniKayit(k, a)) && !yerler.has(yerAdi(a.yer))).map((a) => `${ad}: aday kaydedilmemiş (${a.baslik})`),
@@ -130,12 +138,26 @@ export function topla(klasor, kok = process.cwd()) {
     atlanan.push(...c.atlanan);
     const bulan = c.ad === 'liste' ? 'liste' : [IKINCI_BAKIS, DIS_BAKIS].includes(c.parca) ? c.parca : 'inceleyici';
     for (const ham of c.bulunan) {
-      if (adaylar.some((x) => dizi(x.kayit.bildirilen).some((k) => ayniKayit(k, ham)))) continue;
+      if (adaylar.some((x) => [...dizi(x.kayit.bildirilen), ...dizi(x.kayit.liste_bildirimleri)].some((k) => ayniKayit(k, ham)))) continue;
       const bildirim = { kaynak: ham.kaynak, konum: ham.ham, baslik: ham.baslik };
       const a = yerlestir(ham, ortam);
       const var_ = a.yer && adaylar.find((x) => x.yer === yerAdi(a.yer));
       if (var_) {
         const k = var_.kayit;
+        const listeNo = a.liste_no != null ? { liste_no: [...(Array.isArray(k.liste_no) ? k.liste_no : k.liste_no != null ? [k.liste_no] : []), a.liste_no] } : {};
+        // Liste, ana incelemenin adayını değiştiremez: aynı satır için yazdığı yalnız ayrı kayıtta durur.
+        if (bulan === 'liste' && !listedenMi(k)) {
+          Object.assign(k, listeNo, { liste_bildirimleri: [...dizi(k.liste_bildirimleri), { ...bildirim, onem: adayOnemiOku(a.metin), cwe: cweleri(a.metin) }] });
+          continue;
+        }
+        // Listenin adayını sonradan bir inceleyici de yazdıysa metin inceleyicinindir.
+        if (bulan !== 'liste' && listedenMi(k) && !oylanan.has(String(k.no))) {
+          var_.metin = a.metin;
+          yaz(join(klasor, dosyaAlani(k)), a.metin);
+          Object.assign(k, { bulan, bildirilen: [bildirim], liste_bildirimleri: dizi(k.bildirilen) });
+          if (!yeni.includes(k.no)) birlesen.add(k.no);
+          continue;
+        }
         // Oyu alınmış adayın metni değişmez (oylar o metne verildi); yalnız kim bildirdiği eklenir.
         if (!oylanan.has(String(k.no))) {
           var_.metin = birlestir(var_.metin, a);
@@ -143,7 +165,7 @@ export function topla(klasor, kok = process.cwd()) {
         }
         k.bildirilen = [...dizi(k.bildirilen), bildirim];
         k.bulan = [...new Set([...String(k.bulan ?? '').split(', ').filter(Boolean), bulan])].join(', ');
-        if (a.liste_no != null) k.liste_no = [...(Array.isArray(k.liste_no) ? k.liste_no : k.liste_no != null ? [k.liste_no] : []), a.liste_no];
+        Object.assign(k, listeNo);
         if (!yeni.includes(k.no)) birlesen.add(k.no);
         continue;
       }
@@ -155,8 +177,8 @@ export function topla(klasor, kok = process.cwd()) {
     }
   }
   writeFileSync(join(klasor, 'durum.json'), `${JSON.stringify({ ...durum, adaylar: adaylar.map((x) => x.kayit) }, null, 2)}\n`);
-  const sira = adaylar.map((x) => ({ no: x.kayit.no, onem: adayOnemiOku(x.metin), guven: adayGuveniOku(x.metin) }))
-    .sort((a, b) => ONEM_SIRASI.indexOf(b.onem) - ONEM_SIRASI.indexOf(a.onem) || GUVEN_SIRASI.indexOf(b.guven) - GUVEN_SIRASI.indexOf(a.guven) || a.no - b.no)
+  const sira = adaylar.map((x) => ({ no: x.kayit.no, ek: listedenMi(x.kayit) ? 1 : 0, onem: adayOnemiOku(x.metin), guven: adayGuveniOku(x.metin) }))
+    .sort((a, b) => a.ek - b.ek || ONEM_SIRASI.indexOf(b.onem) - ONEM_SIRASI.indexOf(a.onem) || GUVEN_SIRASI.indexOf(b.guven) - GUVEN_SIRASI.indexOf(a.guven) || a.no - b.no)
     .map(({ no, onem }) => ({ no, onem, oy: onem === 'küçük' ? 1 : 2 }));
   return { yeni, birlesen: [...birlesen], atlanan, sira, oy_sayisi: sira.reduce((t, x) => t + x.oy, 0) };
 }

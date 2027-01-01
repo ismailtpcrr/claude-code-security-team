@@ -515,6 +515,10 @@ test('tam: önceki tam raporun kodu değişmeyen bulgusu yeni satırıyla taşı
   assert.equal(r2.json.onceki_sayi, 1);
   const s = oku(kok, r2.json.klasor, 'durum.json');
   assert.deepEqual(s.onceki, { rapor: r1.json.klasor.split('/').pop(), toplam: 3, alinan: 1 });
+  // Listeden gelen bulgu taşınırken ana bulguya dönüşmez.
+  const kayitlar = oku(kok, r1.json.klasor, 'bulgular.json');
+  yaz(kok, `${r1.json.klasor}/bulgular.json`, JSON.stringify(kayitlar.map((k) => ({ ...k, liste: true }))));
+  assert.equal(oku(kok, calistir(kok, 'tam', 'derin').json.klasor, 'durum.json').adaylar[0].bulan, 'önceki rapor (liste)');
   assert.deepEqual(s.adaylar, [{ no: 1, bulan: 'önceki rapor', dosya: 'onceki-1.md', dogrulamalar: [], oy_sonucu: null, durum: 'bekliyor' }]);
   const m = readFileSync(join(kok, r2.json.klasor, 'onceki-1.md'), 'utf8');
   assert.ok(m.startsWith('### B1'), m);

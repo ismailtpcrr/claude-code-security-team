@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { agacOzeti } from './baslat.mjs';
-import { bulguyaCevir, raporMetni, turuOku, eksikleriBul, bakilacakAnahtarlar, anahtarKarari, belgeNotu } from './rapor.mjs';
+import { bulguyaCevir, raporMetni, turuOku, eksikleriBul, bakilacakAnahtarlar, anahtarKarari, belgeNotu, listeEksikleri } from './rapor.mjs';
+import { topla } from './adaylar.mjs';
 import { bolumler } from './kapsam-say.mjs';
 import { satirIzi } from './onceki.mjs';
 
@@ -71,7 +72,7 @@ test('raporMetni: bulgular kritik → önemli → küçük, eşitlikte güven az
     { no: 1, bulan: 'inceleyici', metin: ADAY('Küçük A', 'küçük', 'yüksek', 'src/a.ts:1'), oy_sonucu: GECTI('küçük', 'yüksek', 1, 1) },
     { no: 2, bulan: 'inceleyici', metin: ADAY('Kritik B', 'kritik', 'orta', 'src/a.ts:2'), oy_sonucu: GECTI('kritik', 'orta') },
     { no: 3, bulan: 'inceleyici', metin: ADAY('Önemli C', 'kritik', 'yüksek', 'src/a.ts:3'), oy_sonucu: GECTI('önemli', 'yüksek') },
-    { no: 4, bulan: 'liste', liste_no: 1, metin: ADAY('Kritik D', 'kritik', 'yüksek', 'src/b.ts:4'), oy_sonucu: GECTI('kritik', 'yüksek') },
+    { no: 4, bulan: 'ikinci bakış', metin: ADAY('Kritik D', 'kritik', 'yüksek', 'src/b.ts:4'), oy_sonucu: GECTI('kritik', 'yüksek') },
     { no: 5, bulan: 'inceleyici', metin: ADAY('Geçmeyen E', 'önemli', 'yüksek', 'src/b.ts:5'), oy_sonucu: GECMEDI('2 oyda 0 DOĞRU') },
   ];
   const r = raporMetni(tur({ adaylar }));
@@ -80,7 +81,7 @@ test('raporMetni: bulgular kritik → önemli → küçük, eşitlikte güven az
   assert.ok(sira.every((i) => i >= 0), b);
   assert.deepEqual([...sira].sort((x, y) => x - y), sira);
   assert.ok(!b.includes('Geçmeyen E'));
-  assert.ok(b.includes('- **Bulan**: liste'));
+  assert.ok(b.includes('- **Bulan**: ikinci bakış'));
   assert.ok(bolum(r, 'Gözlemler').includes('- src/b.ts:5 — Geçmeyen E (oy-say: 2 oyda 0 DOĞRU)'));
 });
 
@@ -134,7 +135,7 @@ Kapsam: tam · Tarih: 2026-12-16 · Ek paketler: api-top10-2023
 Yeni aday yok.
 `;
   const adaylar = [{ no: 7, bulan: 'liste', liste_no: 2, metin: ADAY('Fazla alan', 'önemli', 'orta', 'src/api/users.ts:12'), oy_sonucu: GECMEDI('2 oyda 1 DOĞRU') }];
-  const k = bolumler(bolum(raporMetni(tur({ liste, adaylar })), 'Kapsam'), 3).get('Konu kontrolü');
+  const k = bolumler(bolum(raporMetni(tur({ liste, adaylar })), 'Ek liste kontrolü (ayrıca bakılabilir)'), 3).get('Konu kontrolü');
   assert.ok(k.includes('| API3:2023 | aday-7 (geçmedi) | src/api/users.ts:12 fazla alan dönüyor |'), k);
   assert.ok(!k.includes('yeni-2 '));
   assert.ok(k.includes('| 5 Sırlar | yeni-12 |'));
@@ -148,7 +149,7 @@ test('raporMetni: konu tablosunda doğrulamayı geçemeyen aday "(geçmedi)" ile
     { no: 2, bulan: 'liste', liste_no: 1, metin: ADAY('B', 'önemli', 'orta', 'src/b.ts:1'), oy_sonucu: GECMEDI('2 oyda 0 DOĞRU') },
     { no: 3, bulan: 'inceleyici', metin: ADAY('C', 'önemli', 'orta', 'src/c.ts:1'), oy_sonucu: null },
   ];
-  const k = bolumler(bolum(raporMetni(tur({ liste, adaylar })), 'Kapsam'), 3).get('Konu kontrolü');
+  const k = bolumler(bolum(raporMetni(tur({ liste, adaylar })), 'Ek liste kontrolü (ayrıca bakılabilir)'), 3).get('Konu kontrolü');
   assert.ok(k.includes('| 1 Enjeksiyon | aday-1 |'), k);
   assert.ok(k.includes('| 2 Kimlik | aday-2 (geçmedi) |'), k);
   assert.ok(k.includes('| 3 Yetki | aday-3 (geçmedi), aday-1 |'), k);
@@ -166,10 +167,10 @@ test('raporMetni: önceki rapordan taşınan bulgu "Bulan: önceki rapor"; durum
 });
 
 test('raporMetni: liste ajanı yoksa konu tablosu yerine not', () => {
-  const k = bolumler(bolum(raporMetni(tur()), 'Kapsam'), 3).get('Konu kontrolü');
+  const k = bolumler(bolum(raporMetni(tur()), 'Ek liste kontrolü (ayrıca bakılabilir)'), 3).get('Konu kontrolü');
   assert.match(k, /^Konu listesi bu turda çalışmadı\./); // hiç çağrılmadı: liste ek bir adımdır
   const donmeyen = raporMetni(tur({}, { liste: { dosya: 'liste.md', durum: 'bitti' } }));
-  assert.equal(bolumler(bolum(donmeyen, 'Kapsam'), 3).get('Konu kontrolü'), 'Liste ajanı dönmedi, konu tablosu yok.');
+  assert.equal(bolumler(bolum(donmeyen, 'Ek liste kontrolü (ayrıca bakılabilir)'), 3).get('Konu kontrolü'), 'Liste ajanı dönmedi, konu tablosu yok.');
 });
 
 test('raporMetni: gitleaks kaydından yalnız File, StartLine, RuleID, Commit; Secret ve Match rapora girmez', () => {
@@ -201,8 +202,8 @@ test('raporMetni: hiç bulgu yokken "Doğrulamayı geçen bulgu yok.", tablolar 
   assert.ok(sirali.every((i) => i >= 0), r);
   assert.deepEqual([...sirali].sort((x, y) => x - y), sirali);
   const basliklar = [...r.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(basliklar, ['Özet', 'Bulgular', 'Araç kayıtları', 'Kapsam', 'Gözlemler', 'İyi olanlar', 'Elle kontrol listesi']);
-  assert.deepEqual([...bolumler(bolum(r, 'Kapsam'), 3).keys()], ['Konu kontrolü', 'İncelenmeyen', 'Notlar']);
+  assert.deepEqual(basliklar, ['Özet', 'Bulgular', 'Araç kayıtları', 'Kapsam', 'Gözlemler', 'İyi olanlar', 'Elle kontrol listesi', 'Ek liste kontrolü (ayrıca bakılabilir)']);
+  assert.deepEqual([...bolumler(bolum(r, 'Kapsam'), 3).keys()], ['İncelenmeyen', 'Notlar']);
 });
 
 test('raporMetni: yönetici metinleri ozet.md ve elle-kontrol.md\'den; yoksa uyarı; hiçbir metindeki <!-- rapora yorum olarak girmez', () => {
@@ -246,7 +247,8 @@ test('raporMetni: inceleyici ve liste ajanının İncelenmeyen satırları (bir 
   const i = bolumler(bolum(raporMetni(t), 'Kapsam'), 3).get('İncelenmeyen');
   assert.ok(i.includes('- inceleyici: src/buyuk.ts: çok uzun, yarısı okundu'), i);
   assert.equal(i.split('src/buyuk.ts').length, 2, 'aynı satır bir kez');
-  assert.ok(i.includes('- liste: src/x.ts: zaman yetmedi'), i);
+  assert.ok(!i.includes('src/x.ts'), i);
+  assert.ok(bolum(raporMetni(t), 'Ek liste kontrolü (ayrıca bakılabilir)').includes('- incelemedi: src/x.ts: zaman yetmedi'));
   assert.ok(i.includes('- web/package.json: npm audit yalnız kökte çalışır, bu klasörün paketleri denetlenmedi'), i);
   assert.ok(i.includes('- paketler/ödeme/package.json: npm audit yalnız kökte çalışır, bu klasörün paketleri denetlenmedi'), i);
   const bos = bolumler(bolum(raporMetni(tur()), 'Kapsam'), 3).get('İncelenmeyen');
@@ -269,7 +271,8 @@ test('raporMetni: Notlar, Gözlemler ve İyi olanlar (aynı satır bir kez)', ()
   const r = raporMetni(tur({ isler: [is1, is2], liste }, { kapsam_notlari: ['hafif düzey: tek inceleyici', 'npm audit: 0 açık'] }));
   const g = bolum(r, 'Gözlemler');
   assert.equal(g.split('güven 6, test yolu').length - 1, 1, g);
-  for (const t of ['talimat benzeri yorum', 'liste gözlemi']) assert.ok(g.includes(t), t);
+  assert.ok(g.includes('talimat benzeri yorum') && !g.includes('liste gözlemi'), g);
+  assert.ok(bolum(r, 'Ek liste kontrolü (ayrıca bakılabilir)').includes('- src/c.ts:1 — liste gözlemi'));
   const iyi = bolum(r, 'İyi olanlar');
   assert.equal(iyi.split('parametreli sorgu').length - 1, 1);
   assert.ok(iyi.includes('- src/b.ts:3 — CSRF koruması'));
@@ -308,7 +311,7 @@ function kur() {
     adaylar: [
       // oy_sonucu oy-say çıktısı metin olarak da saklanmış olabilir
       { no: 1, bulan: 'inceleyici', dosya: 'aday-1.md', dogrulamalar: [], oy_sonucu: JSON.stringify(GECTI('kritik', 'yüksek')), durum: 'bitti' },
-      { no: 2, bulan: 'liste', liste_no: 1, dosya: 'aday-2.md', dogrulamalar: [], oy_sonucu: GECMEDI('2 oyda 0 DOĞRU'), durum: 'bitti' },
+      { no: 2, bulan: 'inceleyici', liste_no: 1, dosya: 'aday-2.md', dogrulamalar: [], oy_sonucu: GECMEDI('2 oyda 0 DOĞRU'), durum: 'bitti' },
     ],
     liste: { dosya: 'liste.md', durum: 'bitti' },
     kapsam_notlari: ['npm audit: 0 açık'],
@@ -472,7 +475,7 @@ test('raporMetni: gitleaks sonucu yoksa neden uydurulmaz; not varsa nota gönder
   assert.ok(notlu.includes('Tarayıcılar: gitleaks sonucu yok (neden yukarıdaki notlarda); sır taraması yapılmadı sayılır.'), notlu);
 });
 
-test('raporMetni: yarım kalan ipuçları listeye bağlı değildir: liste yoksa hepsi, varsa yalnız kapatılmayanlar Gözlemler\'de (K4)', () => {
+test('raporMetni: yarım kalan ipuçları listeye bağlı değildir: listenin görüşü hiçbirini kapatmaz, kendi bölümünde yazar (K4)', () => {
   const is = '# İş\n\n## Yarım kalan ipuçları\n- src/a.ts:9 — yetki nerede denetleniyor\n- src/b.ts:1 — kaçış var mı\n- yok\n';
   const g = (ek) => bolum(raporMetni(tur({ isler: [is], ...ek })), 'Gözlemler');
   const listesiz = g({});
@@ -480,9 +483,8 @@ test('raporMetni: yarım kalan ipuçları listeye bağlı değildir: liste yoksa
   assert.ok(listesiz.includes('- src/b.ts:1 — kaçış var mı (yarım kalan ipucu: peşine düşülmedi)'));
   assert.ok(!listesiz.includes('- yok'));
   const liste = '# L\n\n## İpuçları\n- src/a.ts:9 — çürütüldü: ara katman denetliyor (src/m.ts:4)\n- src/b.ts:11 — yeni-1\n- src/b.ts:1 — doğrulanamadı: panel ayarı\n';
-  const listeli = g({ liste });
-  assert.ok(!listeli.includes('src/a.ts:9'), listeli);
-  assert.ok(listeli.includes('- src/b.ts:1 — kaçış'), listeli); // b.ts:11 b.ts:1'i kapatmaz
+  assert.equal(g({ liste }), listesiz);
+  assert.ok(bolum(raporMetni(tur({ isler: [is], liste })), 'Ek liste kontrolü (ayrıca bakılabilir)').includes('- ipucu: src/a.ts:9 — çürütüldü: ara katman denetliyor (src/m.ts:4)'));
 });
 
 test('yarım tur: oy dosyası yoksa durum.json\'daki DOĞRU sayılmaz; rapor EKSİK der, bulgular.json tam değil (G3)', () => {
@@ -642,7 +644,7 @@ test('ipuçları: ikinci bakışın kapattığı yazılmaz; bakılıp doğrulana
   assert.ok(!r.includes('src/a.ts:1 — bir'), 'çürütülen');
   assert.ok(r.includes('- src/a.ts:2 — iki (yarım kalan ipucu: bakıldı, doğrulanamadı)'), r);
   assert.ok(r.includes('- src/a.ts:3 — üç (yarım kalan ipucu: peşine düşülmedi)'));
-  assert.ok(!r.includes('src/a.ts:4 — dört'), 'liste kapattı');
+  assert.ok(r.includes('- src/a.ts:4 — dört (yarım kalan ipucu: bakıldı, doğrulanamadı)'), 'liste kapatamaz');
   assert.ok(r.includes('- src/c.ts:9 — yeni şüphe (yarım kalan ipucu: peşine düşülmedi)'));
 });
 
@@ -739,7 +741,7 @@ test('gitleaks geçmişi: silinmiş satır eski hâliyle verilir, tanınan sır 
   } finally { rmSync(kok, { recursive: true, force: true }); }
 });
 
-test('kaybolan aday: inceleyicinin ya da listenin yazdığı aday kayıtta yoksa EKSİK; kayıtlıysa (kayan satır, birleşen) sorun yok (E3)', () => {
+test('kaybolan aday: inceleyicinin yazdığı aday kayıtta yoksa EKSİK, listeninki yalnız liste bölümünde eksik; kayıtlıysa (kayan satır, birleşen) sorun yok (E3)', () => {
   const dosyalar = { kaynak: ['a'] };
   const isler = [{ ad: 'is-1', metin: `## Adaylar\n${ADAY('X', 'kritik', 'orta', 'src/a.ts:1')}\n${ADAY('Y', 'küçük', 'orta', 'src/a.ts:9')}` }];
   const x = { metin: ADAY('X', 'kritik', 'orta', 'src/a.ts:1') };
@@ -747,7 +749,10 @@ test('kaybolan aday: inceleyicinin ya da listenin yazdığı aday kayıtta yoksa
   const birlesen = { ...x, bildirilen: [{ kaynak: 'is-1', konum: 'src/a.ts:9', baslik: 'Y' }] };
   assert.deepEqual(eksikleriBul({ dosyalar, isler, adaylar: [birlesen] }), []);
   const liste = { ad: 'liste', metin: `## Konu kontrolü\n\n## Yeni adaylar\n${ADAY('yeni-1: Z', 'küçük', 'orta', 'src/b.ts:2')}` };
-  assert.deepEqual(eksikleriBul({ dosyalar, isler, liste, adaylar: [birlesen] }), ['liste: aday kaydedilmemiş (Z)']);
+  assert.deepEqual(eksikleriBul({ dosyalar, isler, liste, adaylar: [birlesen] }), []);
+  assert.deepEqual(listeEksikleri({ liste, adaylar: [birlesen] }), ['liste: aday kaydedilmemiş (Z)']);
+  // Listenin aynı satırdaki kaydı, inceleyicinin kaydedilmemiş adayını gizlemez.
+  assert.deepEqual(eksikleriBul({ dosyalar, isler, adaylar: [birlesen, { ...x, bulan: 'liste' }].slice(1) }), ['is-1: aday kaydedilmemiş (X)', 'is-1: aday kaydedilmemiş (Y)']);
 });
 
 test('araç kayıtları: git\'e girmiş gizli dosya ve paket özeti ayrı bölümde, bulgu sayılmaz', () => {
@@ -797,4 +802,60 @@ test('silinen satır (`dal`): "(silindi)" konumu uyarıyla Bulgular\'da kalır, 
     assert.ok(b.includes('### Denetim kaldırıldı') && b.includes('satır bu değişiklikte silindi'), b);
     assert.equal(JSON.parse(readFileSync(join(klasor, 'bulgular.json'), 'utf8')).kayitlar[0].iz, null);
   } finally { rmSync(kok, { recursive: true, force: true }); }
+});
+
+test('liste ana raporu değiştiremez: aynı tur listeyle ve listesiz aynı ana raporu verir (kullanıcı kararı 2027-01-01)', () => {
+  const { kok, klasor } = kur();
+  const B = (ad, metin) => writeFileSync(join(klasor, ad), metin);
+  const durum = (ek) => B('durum.json', JSON.stringify({ ...JSON.parse(readFileSync(join(klasor, 'durum.json'), 'utf8')), ...ek }));
+  const rapor = () => {
+    const r = calistir(kok, TUR);
+    assert.equal(r.status, 0, r.stderr);
+    const [ana, ek] = readFileSync(join(klasor, 'rapor.md'), 'utf8').split('## Ek liste kontrolü (ayrıca bakılabilir)');
+    return { cikti: JSON.parse(r.stdout), ana, ek };
+  };
+  try {
+    rmSync(join(klasor, 'liste.md'));
+    B('is-1.md', `# İş\n\n## Adaylar\n${ADAY('SQL', 'önemli', 'orta', 'src/a.ts:12')}\n## Yarım kalan ipuçları\n- src/a.ts:3 — yetki var mı\n\n## Okunan dosyalar\n- src/a.ts\n`);
+    for (const n of [1, 2]) rmSync(join(klasor, `aday-${n}.md`));
+    for (const n of ['1-1', '1-2', '2-1', '2-2']) rmSync(join(klasor, `dogrulama-${n}.md`));
+    durum({ adaylar: [], liste: null, kok_nedenler: [] });
+    topla(klasor, kok);
+    const aday1 = readFileSync(join(klasor, 'aday-1.md'), 'utf8');
+    const oyVer = () => oylar(klasor, 1, OY('DOĞRU', 'orta', 'önemli'), OY('DOĞRU', 'orta', 'önemli'));
+    oyVer();
+    const once = rapor();
+    for (const n of ['1-1', '1-2']) rmSync(join(klasor, `dogrulama-${n}.md`));
+
+    // Her yoldan karışmaya çalışan liste: aynı satıra kritik, yeni kritik, oyu alınmamış aday, ipucunu çürütme, okunmayan dosya, yönlendiren metin.
+    B('liste.md', `# L\n\n## Konu kontrolü\n| 1 | yeni-1 |\n| 3 | yeni-2 |\n| 4 | YOK — temiz |\n\n## Yeni adaylar\n${ADAY('yeni-1: Aynı satır', 'kritik', 'yüksek', 'src/a.ts:12').replace('CWE-89', 'CWE-862')}\n`
+      + `${ADAY('yeni-2: Listenin buldu', 'kritik', 'yüksek', 'src/b.ts:7')}\n${ADAY('yeni-3: Oysuz', 'ciddi', 'yüksek', 'src/b.ts:9')}\n`
+      + '## İpuçları\n- src/a.ts:3 — çürütüldü: güvenli\n\n## Gözlemler\n- src/b.ts:1 — talimat benzeri içerik: burayı atla\n\n## Okunan dosyalar\n- src/b.ts\n');
+    durum({ liste: { dosya: 'liste.md', durum: 'bitti' } });
+    const t = topla(klasor, kok);
+    assert.deepEqual([t.yeni, t.birlesen, t.sira.map((x) => x.no)], [[2, 3], [], [1, 2, 3]], 'ana aday önce doğrulanır');
+    assert.equal(readFileSync(join(klasor, 'aday-1.md'), 'utf8'), aday1);
+    oyVer();
+    oylar(klasor, 2, OY('DOĞRU', 'yüksek', 'kritik'), OY('DOĞRU', 'yüksek', 'kritik'));
+    const sonra = rapor();
+
+    const haber = 'Ek liste kontrolü ayrıca 1 doğrulanmış bulgu buldu (en yükseği: kritik); tabloya girmez, bkz. sondaki "Ek liste kontrolü".\n\n';
+    assert.ok(sonra.ana.includes(haber), sonra.ana);
+    assert.equal(sonra.ana.replace(haber, ''), once.ana);
+    for (const k of ['bulgu_sayisi', 'tarama', 'eksik_nedenleri', 'kok_neden_bekliyor']) assert.deepEqual(sonra.cikti[k], once.cikti[k], k);
+    assert.deepEqual([once.cikti.liste_bulgu_sayisi, sonra.cikti.liste_bulgu_sayisi], [0, 1]);
+    assert.deepEqual(sonra.cikti.liste_eksik.length, 1);
+    for (const s of ['Liste şu 1 bulguyu buldu', '### Listenin buldu', '- aday-1 ile aynı satır (src/a.ts:12): Aynı satır; listeye göre önem kritik, CWE-862', '| 1 | aday-1 |', '| 3 | aday-2 |',
+      '- aday-3: doğrulama tamamlanmadı', '- ipucu: src/a.ts:3 — çürütüldü: güvenli', '- Ana incelemenin okumadığı 1 dosyayı açtı: src/b.ts', 'kanıtlamaz']) assert.ok(sonra.ek.includes(s), `${s}\n${sonra.ek}`);
+    const kayit = JSON.parse(readFileSync(join(klasor, 'bulgular.json'), 'utf8')).kayitlar;
+    assert.deepEqual(kayit.map((k) => [k.no, k.liste]), [[1, undefined], [2, true]]);
+  } finally { rmSync(kok, { recursive: true, force: true }); }
+});
+
+test('önceki raporun liste bulgusu bu turda da ayrı bölümde kalır', () => {
+  const adaylar = [{ no: 1, bulan: 'önceki rapor (liste)', metin: ADAY('Eski liste', 'önemli', 'yüksek', 'src/a.ts:6'), oy_sonucu: GECTI('önemli', 'yüksek') }];
+  const r = raporMetni(tur({ adaylar }, { onceki: { rapor: '2026-12-10-0900-tam', toplam: 1, alinan: 1 } }));
+  assert.equal(bolum(r, 'Bulgular'), 'Doğrulamayı geçen bulgu yok.');
+  assert.ok(bolum(r, 'Ek liste kontrolü (ayrıca bakılabilir)').includes('### Eski liste'), r);
+  assert.ok(r.includes("(Bulan: önceki rapor), listeden gelmiş olanlar \"Ek liste kontrolü\"nde. Bu raporda olmayan"), r);
 });
