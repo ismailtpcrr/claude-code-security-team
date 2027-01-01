@@ -88,11 +88,11 @@ Testler: `node --test kur.testi.mjs .claude/hooks/*.testi.mjs .claude/skills/guv
 | --- | --- | --- |
 | `dal` | Ana daldan bu yana değişen kod (commit edilmemiş değişiklikler, yeni ve silinen dosyalar dahil) + onu kullanan kod (en çok 30 dosya) | `derin` |
 | `commit` | Yalnız son commit (ve kaydedilmemiş değişiklikler) | `derin` |
-| `<klasör>` | O klasör + onu kullanan kod | `hafif` |
+| `<klasör>` | O klasör + onu kullanan kod | `derin` |
 | `tam` | Bütün proje | `derin` |
 | `devam` | Yarım kalan turu sürdürür | — |
 
-Düzeyi elle seçebilirsin: `dal hafif`, `tam hafif`. Değişikliğin yalnız bir klasörü için: `dal --klasor src/api`. Kapsam yazmazsan seçenekleri boyutlarıyla gösterip birini önerir. Onay sorusunda istersen projenle ilgili bir not ya da en çok 10 dosya yolu verebilirsin. En çok 5 dosyalık klasörde `derin` istesen de tek inceleyici çalışır. Bilgisayarındaki o anki kod incelenir: commit ya da `git add` gerekmez; `.gitignore`'daki dosyalar (ör. `.env`) incelenmez. Tur bitince `/clear` yaz (tur kapısı normal işleri engeller).
+Düzeyi elle seçebilirsin: `dal hafif`, `src/api hafif`. Değişikliğin yalnız bir klasörü için: `dal --klasor src/api`. Kapsam yazmazsan seçenekleri boyutlarıyla gösterip birini önerir. Onay sorusunda istersen projenle ilgili bir not ya da en çok 10 dosya yolu verebilirsin. En çok 5 dosyalık klasörde `derin` istesen de tek inceleyici çalışır. Bilgisayarındaki o anki kod incelenir: commit ya da `git add` gerekmez; `.gitignore`'daki dosyalar (ör. `.env`) incelenmez. Tur bitince `/clear` yaz (tur kapısı normal işleri engeller).
 
 Projeye özel her şey projenin `.claude/guvenlik/` klasörüne yazılır (profil, raporlar); bu klasördeki sistem genel kalır. Tur her rapor klasörüne kendiliğinden (`baslat.mjs`) bir `.gitignore` koyar; raporlar açıkların ayrıntısını taşıdığı için commit'e girmez. Bir raporu depoda tutmak istersen o klasördeki `.gitignore`'u sil.
 

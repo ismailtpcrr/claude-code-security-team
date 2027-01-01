@@ -13,7 +13,7 @@ hooks:
 
 # Güvenlik turu (yönetici beceri)
 
-Bu beceriyi ANA oturum yürütür; ajanları Agent aracıyla çağırır (ajanlar ajan çağıramaz). Ajan çağrılarına model dayatma (model: ajan tanımındaki/oturumdaki). Argüman: `dal` | `commit` (yalnız son commit) | `tam` | klasör yolu | `devam`; isteğe bağlı düzey `hafif` | `derin`; `dal`da isteğe bağlı ana dal; `dal` ve `commit`te isteğe bağlı `--klasor <yol>` (değişikliğin o klasördeki kısmı). Argüman yoksa 0. adımdaki seçenekler sorulur. Varsayılan düzey: `dal`/`commit` → `derin`, klasör → `hafif`, `tam` → `derin` (fikir: claude-security'nin varsayılanı orta düzeydir, `jobs/scan-changes.md`; klasörde `hafif` ucuzluk için bizim kararımız, kaynaksız). Turun biçimini betik seçer (`bicim`, 1. adım):
+Bu beceriyi ANA oturum yürütür; ajanları Agent aracıyla çağırır (ajanlar ajan çağıramaz). Ajan çağrılarına model dayatma (model: ajan tanımındaki/oturumdaki). Argüman: `dal` | `commit` (yalnız son commit) | `tam` | klasör yolu | `devam`; isteğe bağlı düzey `hafif` | `derin`; `dal`da isteğe bağlı ana dal; `dal` ve `commit`te isteğe bağlı `--klasor <yol>` (değişikliğin o klasördeki kısmı). Argüman yoksa 0. adımdaki seçenekler sorulur. Varsayılan düzey her kapsamda `derin` (fikir: claude-security'nin varsayılanı orta düzeydir, `jobs/scan-changes.md`, `jobs/scan-codebase.md`). Turun biçimini betik seçer (`bicim`, 1. adım):
 - `tek`: bir inceleyici (`hafif`; `derin` istense de en çok 5 dosyalık klasör).
 - `grup` (`dal`/`commit` `derin`): harita yok; değişen dosyalar 25'erlik, en çok 6 gruba bölünür + değişiklikten dışarı bakan bir inceleyici (3b2).
 - `harita` (`tam`/klasör `derin`): tehdit haritası + parça başına inceleyici + bir ikinci bakış (3b2).
