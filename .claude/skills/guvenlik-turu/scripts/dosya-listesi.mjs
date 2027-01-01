@@ -6,83 +6,10 @@
 // (okunabilir, hedef değil; skills/claude-security/jobs/scan-codebase.md:102). Kod kopyalanmadı; listeler bizim.
 import { posix } from 'node:path';
 import { GIZLI_AD } from '../../../hooks/guvenlik-yalniz-git.mjs';
+import { derle, globKaynagi, profilKalemleri } from '../../../hooks/guvenlik-profil.mjs';
+export { desenRegex, profilDesenleri, profilMaddeleri } from '../../../hooks/guvenlik-profil.mjs';
 
 const nfc = (s) => String(s).normalize('NFC');
-
-// Tek bir yol parçası içinde ya da tüm yolda glob → düzenli ifade kaynağı.
-// `**/` = sıfır ya da daha çok klasör, `**` = `/` dahil her şey, `*` = `/` hariç her şey, `?` = `/` olmayan tek karakter.
-// (`?`'in `/`'ye uymaması git ve kabuk glob'u gibidir; plan yalnız "tek karakter" diyor.)
-function globKaynagi(desen) {
-  let k = '';
-  for (let i = 0; i < desen.length;) {
-    if (desen.startsWith('**/', i)) { k += '(?:.*/)?'; i += 3; continue; }
-    if (desen.startsWith('**', i)) { k += '.*'; i += 2; continue; }
-    const c = desen[i];
-    if (c === '*') k += '[^/]*';
-    else if (c === '?') k += '[^/]';
-    else k += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-    i += c.length;
-  }
-  return k;
-}
-
-// Profil deseni → RegExp.
-// - `/` ile biten desen klasör önekidir (kökten): `ornekler/` → `ornekler/...`, `ornekler` adlı dosyaya uymaz.
-// - `/` içermeyen desen yolun herhangi bir parçasına (dosya ya da klasör adı) uyar: `config` → `src/config/x.ts`.
-// - `/` içeren desen kökten tam yola ya da klasör önekine uyar: `src/legacy` → `src/legacy`, `src/legacy/a.ts`.
-// Baştaki `./` ve `/` atılır (kök zaten başlangıç). Büyük/küçük harf ayrılır (git yolları gibi). (bizim kararımız, kaynaksız)
-// Not: gitignore'da yalnız sonda `/` olan desen her düzeyde uyar; burada plan gereği kökten uyar.
-export function desenRegex(desen) {
-  let d = nfc(desen).trim().replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
-  if (d.endsWith('/')) return new RegExp(`^${globKaynagi(d.replace(/\/+$/, ''))}/.*$`, 'u');
-  if (!d.includes('/')) return new RegExp(`^(?:.*/)?${globKaynagi(d)}(?:/.*)?$`, 'u');
-  return new RegExp(`^${globKaynagi(d)}(?:/.*)?$`, 'u');
-}
-
-// Aynı desen her yolda yeniden derlenmesin.
-const onbellek = new Map();
-const derle = (desen) => {
-  let r = onbellek.get(desen);
-  if (!r) { r = desenRegex(desen); onbellek.set(desen, r); }
-  return r;
-};
-
-// Atlanan değerler: `yok`, `?`, boş (sondaki nokta vb. yok sayılır).
-const bosMu = (d) => ['', 'yok', '?'].includes(d.toLocaleLowerCase('tr').replace(/[.,;!]+$/, '').trim());
-
-// Profilin `## <baslik>` bölümündeki `- ` satırlarından desenler. Satırda ters tırnaklı metin varsa ilki; yoksa ilk
-// `:`, ` — ` ya da ` (` öncesi. `- Kanıt: …` satırları atlanır: profil şablonunda kanıt yolu biçimidir, desen değildir
-// (yoksa kanıt dosyası kapsam dışı sayılırdı). (bizim kararımız, kaynaksız)
-// Bölüm bir sonraki `#` ya da `##` başlığında biter; `###` alt başlıkları bölümün içindedir.
-function profilKalemleri(profilMetni, baslik) {
-  const satirlar = nfc(profilMetni).split(/\r?\n/);
-  const aranan = nfc(baslik).trim();
-  const kalemler = [];
-  let icinde = false;
-  for (const satir of satirlar) {
-    const bas = satir.match(/^(#{1,2})\s+(.*?)\s*$/);
-    if (bas) { icinde = bas[1] === '##' && bas[2] === aranan; continue; }
-    if (!icinde) continue;
-    const madde = satir.match(/^\s*-\s+(.*)$/);
-    if (!madde) continue;
-    const metin = madde[1].trim();
-    if (/^kan[ıiIİ]t\s*:/i.test(metin)) continue;
-    const tirnak = metin.match(/`([^`]+)`/);
-    let desen;
-    if (tirnak) desen = tirnak[1];
-    else {
-      const kesik = [':', ' — ', ' ('].map((a) => metin.indexOf(a)).filter((i) => i >= 0);
-      desen = kesik.length ? metin.slice(0, Math.min(...kesik)) : metin;
-    }
-    desen = desen.trim();
-    if (!bosMu(desen)) kalemler.push({ metin, desen });
-  }
-  return kalemler;
-}
-export const profilDesenleri = (profilMetni, baslik) => profilKalemleri(profilMetni, baslik).map((k) => k.desen);
-// Desenli maddelerin tam metni (neden dahil); rapor `Kapsam dışı` yollarını nedenleriyle yazar (fikir: claude-security raporu
-// inceleme dışında bıraktığı alanları ve nedenini söyler, README "Coverage section").
-export const profilMaddeleri = (profilMetni, baslik) => profilKalemleri(profilMetni, baslik).map((k) => k.metin);
 
 // Profilin `Kapsam dışı` kalemleri; kullanıcının seçtiği klasörün kendisini dışarıda bırakan kalem o turda geçersizdir: klasörü açıkça
 // istemiştir (fikir: claude-security seçilen klasörü her durumda tarar, workflows/scan.js vendoredFor).
@@ -107,13 +34,18 @@ export function gizliMi(yol, profilGizli = []) {
   return GIZLI_AD.test(y.split('/').pop()) || profilGizli.some((d) => derle(d).test(y));
 }
 
-// git'te kayıtlı gizli adlı dosyalar (`.env`, anahtar, kimlik JSON'u). İçleri OKUNMAZ; adları depoyu gören herkese zaten açıktır, rapor
-// kullanıcıyı uyarır. Örnek dosyalar (`.env.example`), üçüncü taraf klasörleri ve profildeki gizli desenler girmez.
+// git'te kayıtlı gizli dosyalar: adı gizli olanlar (`.env`, anahtar, kimlik JSON'u) ve profilin `Gizli dosyalar` desenlerine uyanlar. İçleri
+// OKUNMAZ; adları depoyu gören herkese zaten açıktır, rapor kullanıcıyı uyarır. Örnek dosyalar (`.env.example`) ve üçüncü taraf klasörleri
+// girmez; anahtar ve sertifika dosyası adında `example` geçse de girer (`example.com.key` bir alan adıdır, örnek değil).
 // (fikir: claude-security canlı bir sırrı hangi dosyada olursa olsun bulgu sayar, agents/scan-component-researcher.md; açmadan uyarmak bizim kararımız, kaynaksız)
 const ORNEK_AD = /(^|[._-])(example|sample|template|dist|ornek|örnek)([._-]|$)/i;
-export function kayitliGizliler(izlenen) {
-  return [...new Set(izlenen.map(nfc))].filter((y) => GIZLI_AD.test(y.split('/').pop()) && !ORNEK_AD.test(y.split('/').pop())
-    && !y.split('/').some((p) => p === 'node_modules' || p === 'vendor') && !sistemMi(y));
+const ANAHTAR_AD = /\.(pem|key|p12|pfx|p8|jks|keystore)$/i;
+export function kayitliGizliler(izlenen, profilGizli = []) {
+  return [...new Set(izlenen.map(nfc))].filter((y) => {
+    const ad = y.split('/').pop();
+    return gizliMi(y, profilGizli) && (ANAHTAR_AD.test(ad) || !ORNEK_AD.test(ad))
+      && !y.split('/').some((p) => p === 'node_modules' || p === 'vendor') && !sistemMi(y);
+  });
 }
 
 // Kaynak değil: görsel, yazı tipi, ses/görüntü, ikili belge (pdf, doc), arşiv, kaynak haritası ve kilit dosyaları. Metin
@@ -123,6 +55,13 @@ const KAYNAK_DEGIL_UZANTI = new Set(('png jpg jpeg gif webp ico bmp svg woff wof
 const KAYNAK_DEGIL_AD = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'poetry.lock', 'Cargo.lock', 'Gemfile.lock',
   'composer.lock', 'LICENSE', 'LICENSE.md'].map((a) => a.toLowerCase()));
 
+// `dal`da değişen dosya yalnız ikiliyse düşer: kilit dosyası (değiştirilen paket adresi), SVG (içinde betik) ve kaynak haritası metindir,
+// değişikliğin parçasıdır, arka plan olarak verilir (fikir: claude-security değişen kilit dosyasını da verir, aramak yeter der, workflows/scan.js).
+const METIN_UZANTI = new Set(['svg', 'map']);
+const degisinceMetin = (yol) => {
+  const uzanti = posix.extname(nfc(yol)).slice(1).toLowerCase();
+  return METIN_UZANTI.has(uzanti) || !KAYNAK_DEGIL_UZANTI.has(uzanti);
+};
 export function kaynakMi(yol) {
   const ad = nfc(yol).split('/').pop();
   const uzanti = posix.extname(ad).slice(1).toLowerCase();
@@ -217,7 +156,10 @@ export function suz(yollar, { gizli = [], kapsamDisi = [], kapsam = 'tam' } = {}
     if (sistemMi(yol)) dusulen.sistem++;
     else if (gizliMi(yol, gizli)) dusulen.gizli++;
     else if (kapsamDisi.some((d) => derle(d).test(yol))) dusulen.kapsam_disi++;
-    else if (!kaynakMi(yol)) dusulen.kaynak_degil++;
+    else if (!kaynakMi(yol)) {
+      if (kapsam === 'dal' && degisinceMetin(yol)) arka_plan.push(yol);
+      else dusulen.kaynak_degil++;
+    }
     else if (arkaPlanMi(yol, kapsam) || belgeMi(yol)) arka_plan.push(yol);
     else kaynak.push(yol);
   }

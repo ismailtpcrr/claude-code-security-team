@@ -5,7 +5,7 @@
 // sonucu belirlerse üçüncü sorulmaz). Kod kopyalanmadı; kurallar bu sistemin (bkz. reference/ayrinti.md "Oy birleştirme").
 // Güven eşiği yoktur: sonucu oylar belirler, güven yalnız rapora yazılır (fikir: claude-security aynı). Yalnız dosya okur, hiçbir şey yazmaz ve çalıştırmaz.
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 
 // Dört basamak (fikir: claude-security CRITICAL/HIGH/MEDIUM/LOW; adlar bizim).
@@ -42,6 +42,11 @@ export function adayOnemiOku(metin) {
 }
 export const adayGuveniOku = (metin) => secim(alan(nfc(metin), 'Güven'), GUVEN_SIRASI);
 
+// Adayın güveni doğrulayıcıya gösterilmez: aday dosyasına yazılmaz, durum.json `adaylar[].guven`de durur (fikir: claude-security
+// oylayıcıya araştırmacının güvenini göstermez, workflows/scan.js). Önceki turlardan kalan dosyada satır varsa oradan okunur.
+export const guvensiz = (metin) => String(metin ?? '').replace(/^\s*-\s*\*\*Güven\*\*:.*(?:\r?\n|$)/gm, '');
+const guveni = (metin, kayitli) => (GUVEN_SIRASI.includes(kayitli) ? kayitli : adayGuveniOku(metin));
+
 // Karar satırı: sözcükten sonra yalnız açıklama gelebilir; `DOĞRU değil` ya da ikinci bir karar sözcüğü geçiyorsa belirsizdir (null).
 function kararOku(t) {
   const deger = alan(t, 'Karar');
@@ -72,6 +77,12 @@ function dortSoru(t) {
   return cevaplar.every(Boolean) ? true : null;
 }
 
+// BELİRSİZ yalnız açılamayan bir dosya kararı engellediyse geçerlidir: dosyanın yolu `Açılamayan dosya`da ya da gerekçede olmalı.
+// Yolsuz BELİRSİZ "emin olamadım" demektir, YANLIŞ ALARM sayılır (fikir: claude-security dosya adı verilmeyen COULD_NOT_READ'i yanlış
+// alarm sayar, workflows/scan.js verdictOf).
+const YOL = /(?:[\w.@()[\]-]+\/)+[\w.@()[\]-]+|\.env[\w.]*|[\w-]{2,}\.[a-z]\w{0,11}\b/iu;
+const dosyaYazili = (t) => ['Açılamayan dosya', 'Gerekçe'].some((ad) => YOL.test(alan(t, ad) ?? ''));
+
 // Doğrulayıcı çıktısından karar ve düzeltilmiş önem. Karar ya da (gerçek diyen oyda) dört soru ya da önem okunamazsa
 // null: oy yok sayılmaz, yeniden sorulur. DOĞRU ve ÖNCEDEN VAR oyunda dört sorudan biri HAYIR ise YANLIŞ ALARM sayılır
 // (fikir: claude-security bir HAYIR cevabında kararı kodla çevirir, workflows/scan.js).
@@ -80,6 +91,7 @@ export function oyOku(metin) {
   const karar = kararOku(t);
   if (!karar) return null;
   const onem = secim(alan(t, 'Düzeltilmiş önem'), ONEM_SIRASI);
+  if (karar === 'BELİRSİZ' && !dosyaYazili(t)) return { karar: 'YANLIŞ ALARM', onem, cevrildi: 'dosya adı yok' };
   if (!['DOĞRU', 'ÖNCEDEN VAR'].includes(karar)) return { karar, onem };
   const soru = dortSoru(t);
   if (soru === false) return { karar: 'YANLIŞ ALARM', onem, cevrildi: 'dört soru' };
@@ -157,11 +169,11 @@ export function say(adayOnem, oylar, adayGuven = null) {
 // Dosya metinlerinden sonuç (rapor.mjs de bunu çağırır: rapor, durum.json'a kopyalanan sonuca değil oy dosyalarına dayanır).
 // `tam` ve klasör turunda açığın yaşı önemsizdir: yanlışlıkla verilen ÖNCEDEN VAR oyu gerçek açığı düşürmesin, DOĞRU sayılır;
 // kapsam bilinmiyorsa (null) oy olduğu gibi kalır. (bizim kararımız, kaynaksız) Metin null = dosya okunamadı.
-export function hesapla(adayMetni, dogrulamaMetinleri, kapsam = null) {
+export function hesapla(adayMetni, dogrulamaMetinleri, kapsam = null, guven = null) {
   const oylar = dogrulamaMetinleri.map((m) => (typeof m === 'string' ? oyOku(m) : null))
     .map((o) => (o?.karar === 'ÖNCEDEN VAR' && kapsam !== null && kapsam !== 'dal' ? { ...o, karar: 'DOĞRU' } : o));
   const aday = typeof adayMetni === 'string' ? adayMetni : '';
-  return { oylar, sonuc: say(adayOnemiOku(aday), oylar, adayGuveniOku(aday)) };
+  return { oylar, sonuc: say(adayOnemiOku(aday), oylar, guveni(aday, guven)) };
 }
 
 const oku = (yol) => {
@@ -174,9 +186,10 @@ if (dogrudanMi(import.meta.url)) {
     process.stderr.write('Kullanım: oy-say.mjs <aday-N.md> <dogrulama-N-1.md> [<dogrulama-N-2.md> [<dogrulama-N-3.md>]]\n');
     process.exit(2);
   }
-  let kapsam = null;
-  try { kapsam = JSON.parse(readFileSync(join(dirname(aday), 'durum.json'), 'utf8')).kapsam ?? null; } catch { /* okunamadı */ }
-  const { oylar, sonuc } = hesapla(oku(aday), dogrulamalar.map(oku), kapsam);
+  let durum = null;
+  try { durum = JSON.parse(readFileSync(join(dirname(aday), 'durum.json'), 'utf8')); } catch { /* okunamadı */ }
+  const kayit = Array.isArray(durum?.adaylar) ? durum.adaylar.find((a) => a?.dosya === basename(aday)) : null;
+  const { oylar, sonuc } = hesapla(oku(aday), dogrulamalar.map(oku), durum?.kapsam ?? null, kayit?.guven);
   // Okunamayan dosyanın adı nedene eklenir; yönetici hangi oyu yeniden soracağını görsün (bizim kararımız, kaynaksız).
   if (sonuc.neden === 'aday önemi okunamadı') sonuc.neden += `: ${aday}`;
   const okunamayan = dogrulamalar.filter((_, k) => oylar[k] === null);

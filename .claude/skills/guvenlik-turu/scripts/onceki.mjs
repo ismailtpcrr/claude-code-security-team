@@ -73,7 +73,6 @@ export function oncekiRaporBul(raporlarKlasoru, kapsam) {
       const durum = JSON.parse(readFileSync(join(yol, 'durum.json'), 'utf8'));
       if (durum?.kapsam !== kapsam || !lstatSync(join(yol, 'rapor.md')).isFile()) continue;
       const b = JSON.parse(readFileSync(join(yol, 'bulgular.json'), 'utf8'));
-      if (Array.isArray(b)) return { ad, kayitlar: b }; // eski biçim
       // Eksik tur "son rapor" sayılmaz: bulgusuz bir yarım tur önceki bulguları unutturmasın (fikir: claude-security
       // yalnız doğrulaması tamamlanmış raporu alır, scripts/lib/last_report.py).
       if (b?.tam === true && Array.isArray(b.kayitlar)) return { ad, kayitlar: b.kayitlar };

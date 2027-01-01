@@ -162,3 +162,21 @@ test('CLI: git -C proje kökünü CLAUDE_PROJECT_DIR ile tanır', () => {
     assert.equal(c('git -C /tmp log --oneline -3'), 2);
   } finally { rmSync(kok, { recursive: true, force: true }); }
 });
+
+test('(S7) profilde gizli yazılan dosyanın içeriği git ile de okunamaz; profil okunamıyorsa engellenir', () => {
+  const kok = mkdtempSync(join(tmpdir(), 'git-'));
+  try {
+    mkdirSync(join(kok, '.claude/guvenlik'), { recursive: true });
+    const dene = (c, cwd = kok) => spawnSync('node', [yol], { input: bash(c), cwd, env: { ...process.env, CLAUDE_PROJECT_DIR: kok }, encoding: 'utf8' }).status;
+    assert.equal(dene('git show HEAD:sirlar/prod.txt'), 0, 'profil yok');
+    writeFileSync(join(kok, '.claude/guvenlik/profil.md'), '# P\n\n## Gizli dosyalar\n- `sirlar/` — anahtarlar\n- `*.gizli`\n\n## Kapsam dışı\n- `ornek/`\n');
+    mkdirSync(join(kok, 'web'));
+    for (const c of ['git show HEAD:sirlar/prod.txt', 'git diff main -- sirlar/prod.txt', 'git grep -n x -- a/b.gizli', "git log -p -- 'sirlar/prod.txt'", 'git show HEAD:sirlar', 'git show HEAD:./sirlar/prod.txt'])
+      assert.equal(dene(c), 2, c);
+    assert.equal(dene('git diff main -- ../sirlar/prod.txt', join(kok, 'web')), 2, 'alt klasörden');
+    for (const c of ['git show HEAD:src/a.ts', 'git diff main -- ornek/a.ts', 'git grep -l sirlar', 'git diff --name-only main']) assert.equal(dene(c), 0, c);
+    rmSync(join(kok, '.claude/guvenlik/profil.md'));
+    mkdirSync(join(kok, '.claude/guvenlik/profil.md'));
+    assert.equal(dene('git show HEAD:src/a.ts'), 2, 'profil okunamıyor');
+  } finally { rmSync(kok, { recursive: true, force: true }); }
+});

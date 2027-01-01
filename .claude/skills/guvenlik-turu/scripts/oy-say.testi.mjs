@@ -145,7 +145,7 @@ test('dört soru: DOĞRU oyda biri HAYIR ise oy YANLIŞ ALARM; satır yok, soru 
   assert.equal(oyOku(DOGRULAMA('DOĞRU', 'yüksek', 'kritik', 'Var: EVET (a:1) · Üründe: EVET (a:1) · Ulaşılır: EVET (a:1)')), null);
   assert.equal(oyOku(DOGRULAMA('DOĞRU', 'yüksek', 'kritik', 'Var: EVET|HAYIR (dosya:satır) · Üründe: EVET|HAYIR (dosya:satır) · Ulaşılır: EVET|HAYIR (dosya:satır) · Kazanç: EVET|HAYIR (dosya:satır)')), null);
   // YANLIŞ ALARM ve BELİRSİZ oylar dört soru satırı olmadan da okunur
-  assert.deepEqual(oyOku(DOGRULAMA('BELİRSİZ', 'orta', 'önemli', null)), oy('BELİRSİZ', 'orta', 'önemli'));
+  assert.deepEqual(oyOku(`${DOGRULAMA('BELİRSİZ', 'orta', 'önemli', null)}- **Açılamayan dosya**: config/prod.env\n`), oy('BELİRSİZ', 'orta', 'önemli'));
 });
 
 test('komut satırı: okunamayan aday ya da doğrulama dosyası nedende adıyla yazılır (Y6)', () => {
@@ -245,4 +245,11 @@ test('komut satırı: okunamayan oy dosyası yeniden_sor alanında (G2)', () => 
   } finally {
     rmSync(d, { recursive: true, force: true });
   }
+});
+
+test('(k) BELİRSİZ yalnız açılamayan dosyanın yolu yazılıysa geçerlidir; yoksa YANLIŞ ALARM sayılır (CS: turnedAway)', () => {
+  const b = (ek) => oyOku(`- **Karar**: BELİRSİZ\n- **Düzeltilmiş önem**: ciddi\n${ek}`);
+  assert.equal(b('- **Açılamayan dosya**: config/prod.env\n').karar, 'BELİRSİZ');
+  assert.equal(b('- **Gerekçe**: `sirlar/anahtar.ts` okunamadı, izin yok.\n').karar, 'BELİRSİZ');
+  for (const ek of ['', '- **Açılamayan dosya**: yok\n- **Gerekçe**: emin olamadım, çalışırken değişebilir.\n']) assert.deepEqual([b(ek).karar, b(ek).cevrildi], ['YANLIŞ ALARM', 'dosya adı yok'], ek);
 });

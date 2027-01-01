@@ -45,9 +45,9 @@ function kur(t, { isler = [], liste = null, durumEk = {}, kod = {} } = {}) {
 test('adaylariAyir: başlık temizlenir; alanı olmayan blok atlanır; başlıksız aday eksik sayılır', () => {
   const r = adaylariAyir(IS(ADAY('aday-2: Bir', 'src/a.ts:3'), '### Not\nalan yok\n'), 'Adaylar', 'is-1');
   assert.deepEqual(r.bulunan.map((a) => [a.baslik, a.ham, a.yer]), [['Bir', 'src/a.ts:3', { dosya: 'src/a.ts', satir: 3 }]]);
-  assert.deepEqual([r.atlanan, r.eksik], [['Not'], false]);
-  assert.equal(adaylariAyir(IS(ADAY('Bir', 'src/a.ts:3').replace('### Bir', 'Bir')), 'Adaylar', 'is-1').eksik, true);
-  assert.deepEqual(adaylariAyir(null, 'Adaylar', 'is-1'), { bulunan: [], atlanan: [], eksik: false });
+  assert.deepEqual([r.atlanan, r.sorunlar], [['Not'], []]);
+  assert.equal(adaylariAyir(IS(ADAY('Bir', 'src/a.ts:3').replace('### Bir', 'Bir')), 'Adaylar', 'is-1').sorunlar.length, 1);
+  assert.deepEqual(adaylariAyir(null, 'Adaylar', 'is-1'), { bulunan: [], atlanan: [], sorunlar: [] });
 });
 
 test('alintiSatiri: bildirilen satıra en yakın eşleşme; boşluk farkı önemsiz; kısa ya da bulunmayan alıntı null', () => {
@@ -125,7 +125,7 @@ test('komut satırı: JSON yazar; yanlış klasör 2, durum.json yoksa 1', (t) =
   const d = kur(t, { isler: [['tek', IS(ADAY('Bir', 'src/a.ts:3'))]] });
   const calistir = (...a) => spawnSync('node', [BETIK, ...a], { cwd: d.kok, encoding: 'utf8' });
   const r = calistir(TUR);
-  assert.deepEqual(JSON.parse(r.stdout), { yeni: [1], birlesen: [], atlanan: [], sira: [{ no: 1, onem: 'önemli', oy: 2 }], oy_sayisi: 2 }, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { yeni: [1], birlesen: [], atlanan: [], sorunlar: [], sira: [{ no: 1, onem: 'önemli', oy: 2 }], oy_sayisi: 2 }, r.stderr);
   for (const a of [[], ['src'], [TUR, TUR]]) assert.equal(calistir(...a).status, 2, a.join());
   rmSync(join(d.klasor, 'durum.json'));
   assert.equal(calistir(TUR).status, 1);
@@ -156,4 +156,69 @@ test('topla: listenin adayını sonra bir inceleyici de yazarsa aday ana incelem
   assert.deepEqual(topla(d.klasor, d.kok).birlesen, [1]);
   assert.match(d.oku('aday-1.md'), /^### Bir\n[^]*Önem\*\*: küçük/);
   assert.deepEqual([d.durum().adaylar[0].bulan, d.durum().adaylar[0].liste_bildirimleri.length], ['inceleyici', 1]);
+});
+
+test('(S2) biçimi kayan adaylar okunur: iki nokta kalının içinde, kalınsız alan, ## başlık, alan adı başlıkta', () => {
+  const asil = ADAY('SQL açığı', 'src/a.ts:3', { onem: 'kritik' });
+  const bicimler = {
+    'iki nokta içeride': asil.replace(/\*\*([^*]+)\*\*:/g, '**$1:**'),
+    kalınsız: asil.replace(/\*\*/g, ''),
+    'yıldızlı madde': asil.replace(/^- /gm, '* '),
+    'iki kare başlık': asil.replace('###', '##'),
+    'dört kare başlık': asil.replace('###', '####'),
+    'kısa alan adı': asil.replace('Konum (dosya:satır)', 'Konum'),
+    'değer alt satırda': asil.replace('**Konum (dosya:satır)**: ', '**Konum (dosya:satır)**:\n  '),
+    'alan adı başlıkta': '### SQL açığı\n#### Önem\nkritik\n#### Konum\nsrc/a.ts:3\n#### Etki\nveri sızar\n',
+    bağlantı: asil.replace(': src/a.ts:3', ': [src/a.ts:3](src/a.ts#L3)'),
+  };
+  for (const [ad, aday] of Object.entries(bicimler)) {
+    const r = adaylariAyir(IS(aday, ADAY('İkinci', 'src/b.ts:7')), 'Adaylar', 'is-1');
+    assert.deepEqual(r.bulunan.map((a) => [a.baslik, a.yer]), [['SQL açığı', { dosya: 'src/a.ts', satir: 3 }], ['İkinci', { dosya: 'src/b.ts', satir: 7 }]], ad);
+    assert.match(r.bulunan[0].metin, /- \*\*Önem\*\*: kritik\n/, ad);
+    assert.deepEqual(r.sorunlar, [], ad);
+  }
+});
+
+test('(S2) okunamayan hiçbir şey sessiz kalmaz: alansız başlık, tablo, bölüm dışı aday, ne aday ne "Aday yok"', () => {
+  const s = (govde, son = '') => adaylariAyir(`# İş\n\n## Adaylar\n${govde}\n## Gözlemler\n- yok\n${son}`, 'Adaylar', 'is-1').sorunlar;
+  assert.match(s(`${ADAY('Bir', 'src/a.ts:3')}\n### Yetki yok\nsrc/b.ts:4 satırında denetim yok.\n`).join(), /Yetki yok/);
+  assert.match(s('| Önem | Konum |\n|---|---|\n| kritik | src/a.ts:3 |\n').join(), /okunamadı/);
+  assert.match(s('').join(), /okunamadı/);
+  assert.match(s(`${ADAY('Bir', 'src/a.ts:3')}- **Önem**: ciddi\n- **Konum (dosya:satır)**: src/b.ts:9\n`).join(), /birden çok aday/);
+  assert.match(s('Aday yok.\n', `\n${ADAY('Dışarıda', 'src/a.ts:3')}`).join(), /bölümü dışında/);
+  for (const temiz of ['Aday yok.\n', '**Aday yok.** Bütün yollar izlendi.\n', `### Kritik\n\n${ADAY('Bir', 'src/a.ts:3').replace('###', '####')}`, `${ADAY('Bir', 'src/a.ts:3')}\n### Not\nsıra güvene göre\n`])
+    assert.deepEqual(s(temiz), [], temiz);
+});
+
+test('(S8) sıra listeden gelen adayı işaretler: ikinci bakışa "zaten var" diye verilmesin; inceleyici yazarsa ana aday olur', (t) => {
+  const d = kur(t, { isler: [['tek', IS(ADAY('Ana', 'src/b.ts:3'))]], durumEk: { adaylar: [{ no: 1, bulan: 'önceki rapor (liste)', dosya: 'onceki-1.md', dogrulamalar: [] }] } });
+  writeFileSync(join(d.klasor, 'onceki-1.md'), ADAY('Eski liste', 'src/a.ts:3'));
+  const isler = d.durum().isler;
+  assert.deepEqual(topla(d.klasor, d.kok).sira, [{ no: 2, onem: 'önemli', oy: 2 }, { no: 1, onem: 'önemli', oy: 2, liste: true }]);
+  writeFileSync(join(d.klasor, 'is-2.md'), IS(ADAY('İnceleyici de buldu', 'src/a.ts:3')));
+  d.durumYaz({ isler: [...isler, { no: 2, parca: 'ikinci bakış', dosya: 'is-2.md' }], adaylar: d.durum().adaylar });
+  topla(d.klasor, d.kok);
+  assert.equal(d.durum().adaylar[0].bulan, 'ikinci bakış');
+});
+
+test('(S2) iç içe maddedeki aynı adlı alan ikinci aday sayılmaz; kod çiti içine alınmış yanıt da okunur', () => {
+  const ic = ADAY('Bir', 'src/a.ts:3').replace('- **Etki**', '  - Konum: src/b.ts:9 çağırıyor\n- **Etki**');
+  const r = adaylariAyir(IS(ic), 'Adaylar', 'is-1');
+  assert.deepEqual([r.bulunan.length, r.bulunan[0].ham, r.sorunlar], [1, 'src/a.ts:3', []]);
+  const zarf = adaylariAyir(`\`\`\`markdown\n${IS(ADAY('Bir', 'src/a.ts:3'))}\`\`\`\n`, 'Adaylar', 'is-1');
+  assert.deepEqual([zarf.bulunan.length, zarf.sorunlar], [1, []]);
+});
+
+test('(k) doğrulayıcıya giden aday dosyasında Güven yoktur; değer durum.json\'da, birleşince yükseği kalır', (t) => {
+  const d = kur(t, { isler: [['p1', IS(ADAY('Bir', 'src/a.ts:3', { guven: 'düşük' }))], ['p2', IS(ADAY('Aynı', 'src/a.ts:3', { guven: 'yüksek' }))]] });
+  topla(d.klasor, d.kok);
+  assert.ok(!d.oku('aday-1.md').includes('Güven'), d.oku('aday-1.md'));
+  assert.equal(d.durum().adaylar[0].guven, 'yüksek');
+});
+
+test('(k) silinen dosyadaki aday `(silindi)` yazılmamış olsa da başka dosyaya taşınmaz', (t) => {
+  const d = kur(t, { kod: { 'src/eski/b.ts': KOD }, isler: [['tek', IS(ADAY('Denetim kalktı', 'eski/b.ts:3', { alinti: 'satir_9();' }))]] });
+  writeFileSync(join(d.klasor, 'dosyalar.json'), JSON.stringify({ kaynak: ['src/a.ts', 'src/eski/b.ts'], arka_plan: [], silinen: ['eski/b.ts'] }));
+  topla(d.klasor, d.kok);
+  assert.match(d.oku('aday-1.md'), /Konum \(dosya:satır\)\*\*: eski\/b\.ts:3 \(silindi\)\n/);
 });

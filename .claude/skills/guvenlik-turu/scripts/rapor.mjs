@@ -21,7 +21,7 @@ import { bolumler, okunanlar, turKlasoru, turGirdileri, metinOku, dosyaAlani, RA
 import { gizle } from './gizle.mjs';
 import { satirIzi, konumAyir, KIMLIK_CWE, KOMSU, ONCEKI_LISTE } from './onceki.mjs';
 import { hesapla, oyOku, KARARSIZ } from './oy-say.mjs';
-import { DIS_BAKIS, IKINCI_BAKIS, listedenMi, toplanmayanlar } from './adaylar.mjs';
+import { DIS_BAKIS, IKINCI_BAKIS, adayBolumuVar, adaylariAyir, listedenMi, toplanmayanlar } from './adaylar.mjs';
 import { denetle } from './baslat.mjs';
 import { DEGISINCE_KAYNAK, adaGoreKlasor, belgeMi, gizliMi, profilDesenleri, testDosyasiMi } from './dosya-listesi.mjs';
 import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
@@ -333,22 +333,23 @@ function grubuBirlestir({ neden, bulgular: [kok, ...yollar] }) {
 // olabilir; ayrı başlıkta yazılır. Bütün ajanların notları alınır. (fikir: claude-security bunu ayrıca bildirir, agents/scan-component-researcher.md)
 const TALIMAT = /talimat benzeri/i;
 const talimatSatirlari = (metinler) => dizi(metinler).filter((m) => typeof m === 'string')
-  .flatMap((m) => veri(m).split(/\r?\n/)).filter((s) => /^\s*[-*]\s/.test(s) && TALIMAT.test(s) && !/<[^>]*>/.test(s))
+  .flatMap((m) => veri(m).split(/\r?\n/)).filter((s) => /^\s*[-*]\s/.test(s) && TALIMAT.test(s) && !/^\s*[-*]\s+<[^>]*(?:dosya|yol)[^>]*>/.test(s)) // ajanın doldurmadığı şablon satırı değil
   .map((s) => `- ${s.replace(/^\s*[-*]\s+(?:\*\*[^*]+\*\*:\s*)?/, '').trim()}`);
 
 // Listenin ayrı bölümü: bulduğu ve doğrulamayı geçenler, geçmeyenler, konu tablosu, görüşleri. Ana raporun hiçbir sayısı buradan
 // beslenmez. (kullanıcı kararı 2027-01-01; bölüm bizim farkımız, kaynaksız)
-function listeBolumu({ durum, liste, adaylar, bulgular, elenen, eksikler, okunmayan }) {
+function listeBolumu({ durum, liste, adaylar, bulgular, elenen, eksikler, notlar, okunmayan }) {
   const r = ['## Ek liste kontrolü (ayrıca bakılabilir)', '',
     'Bu bölüm ana incelemeden ayrıdır: sonda tek bir ajan konu listesiyle koda yeniden bakar. Buradaki hiçbir şey yukarıdaki bulguları, sayıları ve tarama durumunu değiştirmez.', ''];
   if (bulgular.length) r.push(`Liste şu ${bulgular.length} bulguyu buldu (doğrulayıcılar da denetledi ve geçti):`, '', ...bulgular.flatMap((b) => [b.metin, '']));
   else r.push('Listeden doğrulamayı geçen yeni bulgu yok.', '');
   if (eksikler.length) r.push('Bu bölüm eksik:', ...eksikler.map((n) => `- ${tek(n)}`), '');
+  if (notlar.length) r.push(...notlar.map((n) => `- ${tek(n)}`), '');
   if (elenen.length) r.push('### Listenin bulduğu ama doğrulanmayanlar', '', ...birKez(elenen), '');
   const ayniYer = adaylar.flatMap((a) => dizi(a?.liste_bildirimleri).map((b) => `- aday-${tek(a.no)} ile aynı satır (${tek(b?.konum)}): ${tek(b?.baslik)}${b?.onem ? `; listeye göre önem ${tek(b.onem)}` : ''}${dizi(b?.cwe).length ? `, ${dizi(b.cwe).map(tek).join(', ')}` : ''}`));
   if (ayniYer.length) r.push('### Ana incelemenin zaten bulduğu satırlar için listenin yazdıkları', '', 'Ayrıca doğrulanmadı; ana bulgu değişmedi.', '', ...birKez(ayniYer), '');
   r.push('### Konu kontrolü', '');
-  if (liste === null) r.push(durum.liste ? 'Liste ajanı dönmedi, konu tablosu yok.' : 'Konu listesi bu turda çalışmadı. Liste ek bir adımdır; ana inceleme ona bağlı değildir.', '');
+  if (liste === null) r.push(durum.liste && durum.liste.durum !== 'bekliyor' ? 'Liste ajanı dönmedi, konu tablosu yok.' : 'Konu listesi bu turda çalışmadı. Liste ek bir adımdır; ana inceleme ona bağlı değildir.', '');
   else if (!bolumler(liste, 2).has('Konu kontrolü')) r.push('Liste çıktısında `## Konu kontrolü` bölümü yok, konu tablosu yok.', '');
   else {
     const esle = new Map(adaylar.flatMap((a) => [a?.liste_no ?? []].flat().map((n) => [String(n).replace(/^yeni-/, ''), a.no])));
@@ -371,6 +372,9 @@ function listeBolumu({ durum, liste, adaylar, bulgular, elenen, eksikler, okunma
   }
   return r;
 }
+
+// Adayı kaç ayrı ajan bildirdi: aynı ajanın aynı satıra yazdığı iki aday tek ajandır.
+const bildirenSayisi = (a) => new Set(dizi(a?.bildirilen).map((b) => b?.kaynak)).size;
 
 // Raporu ve bulgu sayısını üretir (G/Ç yok). Baş bölümün ve İncelenmeyen satırlarının metni, boş bölüm satırları ("Gözlem yok.", "Kayıt yok.") bizim kararımız, kaynaksız.
 function raporUret(tur) {
@@ -396,7 +400,7 @@ function raporUret(tur) {
     // Aday dosyası okunamadıysa bulgu kaybolmasın: numarasıyla yer tutucu başlık (bizim kararımız, kaynaksız).
     const metin = typeof a.metin === 'string' ? a.metin : `### Aday dosyası okunamadı (aday-${tek(a.no)})`;
     if (a.oy_sonucu?.sonuc === 'Bulgular') {
-      const blok = bulguyaCevir(metin, a.oy_sonucu, a.bulan ? `${a.bulan}${dizi(a.bildirilen).length > 1 ? ` (${a.bildirilen.length} ajan ayrı ayrı bildirdi)` : ''}` : '?', a.konum_notu, a.belge_notu);
+      const blok = bulguyaCevir(metin, a.oy_sonucu, a.bulan ? `${a.bulan}${bildirenSayisi(a) > 1 ? ` (${bildirenSayisi(a)} ajan ayrı ayrı bildirdi)` : ''}` : '?', a.konum_notu, a.belge_notu);
       (listedenMi(a) ? listeBulgulari : bulgular).push({ no: a.no, onem: a.oy_sonucu.onem, guven: a.oy_sonucu.guven, baslik: baslikOku(blok), metin: blok });
     } else {
       const baslik = baslikOku(ilkBlok(metin).join('\n')) || `aday-${tek(a.no)}`;
@@ -417,8 +421,9 @@ function raporUret(tur) {
   // Tarama durumu: temiz görünen rapor, yarım kalmış bir turun raporu olmasın.
   const nedenler = dizi(tur?.eksikler);
   const okunmayanSayi = dizi(tur?.kapsam?.okunmayan).length + dizi(tur?.kapsam?.parcasiz).length;
+  const ekBilgi = okunmayanSayi ? ` (ama ${okunmayanSayi} dosya okunmadı; bkz. İncelenmeyen)` : durum.bicim === null ? ' (incelenecek dosya yoktu, hiçbir kod okunmadı)' : '';
   const r = [...basBolumu(durum),
-    nedenler.length ? '- **Tarama durumu: EKSİK.** Bu rapor temiz sonuç sayılmaz:' : `- Tarama durumu: TAM${okunmayanSayi ? ` (ama ${okunmayanSayi} dosya okunmadı; bkz. İncelenmeyen)` : ''}`,
+    nedenler.length ? '- **Tarama durumu: EKSİK.** Bu rapor temiz sonuç sayılmaz:' : `- Tarama durumu: TAM${ekBilgi}`,
     ...nedenler.map((n) => `  - ${tek(n)}`), ''];
 
   // Özet
@@ -492,7 +497,7 @@ function raporUret(tur) {
   r.push('## Elle kontrol listesi', '', elleMetni ?? ELLE_YOK, '');
 
   const listeEksik = dizi(tur?.liste_eksikleri);
-  r.push(...listeBolumu({ durum, liste, adaylar, bulgular: listeBulgulari, elenen: listeElenen, eksikler: listeEksik, okunmayan: tur?.kapsam?.okunmayan }));
+  r.push(...listeBolumu({ durum, liste, adaylar, bulgular: listeBulgulari, elenen: listeElenen, eksikler: listeEksik, notlar: dizi(tur?.liste_notlari), okunmayan: tur?.kapsam?.okunmayan }));
 
   return { metin: r.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n', bulgu_sayisi: bulgular.length, liste_bulgu_sayisi: listeBulgulari.length, liste_eksik: listeEksik, arac_kaydi: aracKaydi, eksik, nedenler,
     kok_neden_bekliyor: !Array.isArray(durum.kok_nedenler) && bulguAdaylari > 1 };
@@ -515,29 +520,66 @@ export function listeEksikleri({ liste = null, adaylar = [] }) {
     ...dizi(adaylar).filter((a) => listedenMi(a) && a?.oy_sonucu?.eksik).map((a) => `aday-${a.no}: doğrulama tamamlanmadı (${a.oy_sonucu.neden})`)];
 }
 
-// Taramanın eksik kalan yerleri (boş dizi = tam). Listeyle ilgili hiçbir şey burada sayılmaz: ana akış ona bağlı değildir
-// (bkz. listeEksikleri). (koşullar bizim kararımız, kaynaksız)
-export function eksikleriBul({ durum = {}, dosyalar = {}, isler = [], adaylar: hepsi = [], kod = null }) {
+// Yapılmış işi olmayan parçalar: her parçanın kendi adıyla ve kendi çıktısıyla bir işi olmalı. Sayıya bakılmaz (aynı parça iki kez yapılınca
+// öteki sessizce atlanırdı); aynı çıktı dosyasını gösteren ikinci iş sayılmaz.
+function yapilmayanParcalar(parcalar, isler) {
+  const sade = (x) => String(x ?? '').normalize('NFC').trim().toLocaleLowerCase('tr');
+  const cikti = new Set();
+  const kalanIs = [];
+  for (const x of isler) {
+    if ([IKINCI_BAKIS, DIS_BAKIS].includes(x?.parca)) continue;
+    const dosya = dosyaAlani(x);
+    if (dosya && cikti.has(dosya)) continue;
+    if (dosya) cikti.add(dosya);
+    kalanIs.push(sade(x?.parca));
+  }
+  if (parcalar.length === 1 && kalanIs.length) return []; // tek parçalı turda iş adı ne olursa olsun o parçadır
+  return parcalar.map((p) => String(p?.ad ?? '?')).filter((ad) => {
+    const i = kalanIs.indexOf(sade(ad));
+    if (i >= 0) kalanIs.splice(i, 1);
+    return i < 0;
+  });
+}
+
+const kisaListe = (adlar, n = 5) => `${adlar.slice(0, n).join(', ')}${adlar.length > n ? ` ve ${adlar.length - n} dosya daha` : ''}`;
+// Hiçbir dosya incelenmedi ama süzgeçte düşen var: "incelenecek bir şey yoktu" denemez.
+const hepsiDustu = (durum, dosyalar) => {
+  const u = dosyalar.dusulen ?? {};
+  return durum.bicim === null && sayi(u.gizli) + sayi(u.kapsam_disi) + sayi(u.kaynak_degil) > 0
+    ? `${durum.kapsam === 'dal' ? 'değişen' : 'kapsamdaki'} dosyaların hiçbiri incelenmedi: gizli ${sayi(u.gizli)}, kapsam dışı ${sayi(u.kapsam_disi)}, okunamayan tür ${sayi(u.kaynak_degil)}` : null;
+};
+
+// Taramanın eksik kalan yerleri (boş dizi = tam). Kural: TAM, ancak her dosya bir inceleyiciye verildiyse, her parçanın işi yapıldıysa ve
+// ajanların yazdığı her aday okunup kaydedildiyse; anlaşılamayan her şey nedendir. Verildiği hâlde okunmayan dosya neden değildir: raporda
+// sayısı ve adı yazar (fikir: claude-security aynı, kapsam bölümünde bildirir). Listeyle ilgili hiçbir şey burada sayılmaz: ana akış ona
+// bağlı değildir (bkz. listeEksikleri). `sahipsiz`: klasörde duran ama durum.json'da yazmayan iş ve aday dosyaları.
+// (koşullar bizim kararımız, kaynaksız)
+export function eksikleriBul({ durum = {}, dosyalar = {}, isler = [], adaylar: hepsi = [], kod = null, kapsam = null, sahipsiz = [] }) {
   const adaylar = dizi(hepsi).filter((a) => !listedenMi(a));
   const n = [];
   // Yalnız arka plan dosyası (test, belge, adı test olan klasör) varsa da bir inceleyici bakmalıdır.
   const isVar = dizi(dosyalar.kaynak).length + dizi(dosyalar.silinen_kaynak).length + dizi(dosyalar.arka_plan).length > 0;
   if (isVar && !isler.length) n.push('hiç inceleyici çalışmadı');
-  for (const { ad, metin } of isler) {
+  const dusen = isVar ? null : hepsiDustu(durum, dosyalar);
+  if (dusen) n.push(dusen);
+  for (const is of isler) {
+    const { ad, metin } = is;
     if (typeof metin !== 'string') n.push(`${ad}: inceleyici çıktısı yok`);
-    else if (!bolumler(metin, 2).has('Adaylar')) n.push(`${ad}: inceleyici çıktısı yarım (Adaylar bölümü yok)`);
+    else if (!adayBolumuVar(metin)) n.push(`${ad}: inceleyici çıktısı yarım (Adaylar bölümü yok)`);
+    // Ne aday ne okunan dosya bildiren inceleyici çalışmamış sayılır (fikir: claude-security, workflows/scan.js lostIfItReadNothing).
+    else if (dizi(is.verilen).length && !dizi(is.okunan).length && !adaylariAyir(metin, 'Adaylar', ad).bulunan.length) n.push(`${ad}: hiçbir dosya okuduğunu bildirmedi, çalışmamış sayılır`);
   }
   const parcalar = dizi(durum.parcalar);
   const ekIs = (ad) => dizi(durum.isler).filter((x) => x?.parca === ad).length;
-  const ikinciSayisi = ekIs(IKINCI_BAKIS) + ekIs(DIS_BAKIS);
   // Harita ajanı dönmese de ikinci bakış gerekir: tek parça olarak sürülür (SKILL.md 1a).
   if ((durum.bicim === 'harita' || durum.harita) && isler.length && !ekIs(IKINCI_BAKIS)) n.push('ikinci bakış yapılmadı');
   if (durum.bicim === 'grup' && isler.length && !ekIs(DIS_BAKIS)) n.push('değişiklikten dışarı bakış yapılmadı');
-  if (isler.length && isler.length - ikinciSayisi < parcalar.length) {
-    const yapilan = new Set(dizi(durum.isler).map((x) => String(x?.parca ?? '')));
-    const kalan = parcalar.map((p) => String(p?.ad ?? '?')).filter((ad) => !yapilan.has(ad));
-    n.push(`incelenmeyen parça: ${kalan.join(', ') || parcalar.length - isler.length + ikinciSayisi}`);
-  }
+  if (isler.length && durum.bicim && !parcalar.length) n.push('parça listesi yazılmamış: hangi dosyanın kime verildiği bilinmiyor');
+  const yapilmayan = isler.length ? yapilmayanParcalar(parcalar, dizi(durum.isler)) : [];
+  if (yapilmayan.length) n.push(`incelenmeyen parça: ${yapilmayan.join(', ')}`);
+  const parcasiz = isler.length ? dizi(kapsam?.parcasiz) : [];
+  if (parcasiz.length) n.push(`hiçbir inceleyiciye verilmedi: ${kisaListe(parcasiz)}`);
+  if (sahipsiz.length) n.push(`durum.json'da yazmayan çıktı var (içindeki adaylar rapora girmedi): ${kisaListe(sahipsiz)}`);
   n.push(...toplanmayanlar({ isler }, adaylar));
   for (const a of adaylar) if (a?.oy_sonucu?.eksik) n.push(`aday-${a.no}: doğrulama tamamlanmadı (${a.oy_sonucu.neden})`);
   if (kod && kod.ayni === false) n.push(`kod tur sırasında değişti (${kod.neden}): satır numaraları kaymış olabilir`);
@@ -556,8 +598,8 @@ export function belgeNotu(metinler, sonuc) {
   return notlar.length ? [...new Set(notlar.map(tek))].join('; ') : null;
 }
 
-function oylariSay(metinler, metin, kapsam) {
-  const { sonuc } = hesapla(metin, metinler, kapsam ?? null);
+function oylariSay(metinler, metin, kapsam, guven) {
+  const { sonuc } = hesapla(metin, metinler, kapsam ?? null, guven);
   return sonuc.sonuc === '3. oy gerekli' ? { ...sonuc, sonuc: 'Gözlemler', karar: KARARSIZ, eksik: true, neden: '3. oy alınmadı' } : sonuc;
 }
 
@@ -579,9 +621,16 @@ function konumDenetle(kok, metin, silinen, gizli) {
   return k.satir > n ? { not: `satır yok (dosya ${n} satır)` } : null;
 }
 
+// Klasörde duran ama durum.json'da yazmayan iş ve aday dosyaları: kayıttan düşen aday sessizce kaybolmasın.
+function sahipsizler(klasor, durum) {
+  const kayitli = new Set([...dizi(durum.isler), ...dizi(durum.adaylar)].map(dosyaAlani));
+  return readdirSync(klasor).filter((ad) => /^(?:is|aday|onceki)-\d+\.md$/.test(ad) && !kayitli.has(ad)).sort();
+}
+
 export function turuOku(klasor, kok = process.cwd()) {
   const { durum, dosyalar, isler, liste, kapsam } = turGirdileri(klasor);
   const notlar = [];
+  const liste_notlari = [];
   const silinen = new Set(dizi(dosyalar.silinen));
   let gizli = [];
   try { gizli = profilDesenleri(readFileSync(join(kok, '.claude/guvenlik/profil.md'), 'utf8'), 'Gizli dosyalar'); } catch { /* profil yok */ }
@@ -589,10 +638,10 @@ export function turuOku(klasor, kok = process.cwd()) {
     const dosya = dosyaAlani(a);
     const metin = dosya ? metinOku(klasor, dosya) : null;
     const verilen = oyMetinleri(klasor, a?.no);
-    let oy = oylariSay(verilen, metin, durum.kapsam);
+    let oy = oylariSay(verilen, metin, durum.kapsam, a?.guven);
     const kayitli = oyCoz(a?.oy_sonucu);
     if (kayitli && (kayitli.sonuc !== oy.sonuc || (oy.sonuc === 'Bulgular' && kayitli.onem !== oy.onem))) {
-      notlar.push(`aday-${tek(a?.no)}: durum.json'daki oy sonucu oy dosyalarıyla uyuşmuyor; dosyalardan sayılan kullanıldı`);
+      (listedenMi(a) ? liste_notlari : notlar).push(`aday-${tek(a?.no)}: durum.json'daki oy sonucu oy dosyalarıyla uyuşmuyor; dosyalardan sayılan kullanıldı`);
     }
     const konum = oy.sonuc === 'Bulgular' ? konumDenetle(kok, metin, silinen, gizli) : null;
     if (konum?.yok) oy = { ...oy, sonuc: 'Gözlemler', karar: KARARSIZ, eksik: true, neden: `gösterdiği dosya yok; oylar: ${oy.neden}` };
@@ -641,10 +690,11 @@ export function turuOku(klasor, kok = process.cwd()) {
     anahtar_bekliyor,
     adaylar,
     liste: liste?.metin ?? null,
-    eksikler: eksikleriBul({ durum, dosyalar, isler, adaylar, kod }),
+    eksikler: eksikleriBul({ durum, dosyalar, isler, adaylar, kod, kapsam, sahipsiz: sahipsizler(klasor, durum) }),
     liste_eksikleri: listeEksikleri({ liste, adaylar }),
+    liste_notlari,
     // Listenin ve ona verilen oyların metni ana bölüme karışmaz.
-    ajan_metinleri: readdirSync(klasor).filter((ad) => /^(?:harita|is-\d+|dogrulama-\d+-\d+|anahtar-\d+)\.md$/.test(ad) && !listeNolari.has(ad.match(/^dogrulama-(\d+)-/)?.[1])).sort().map((ad) => metinOku(klasor, ad)),
+    ajan_metinleri: readdirSync(klasor).filter((ad) => /^(?:tanici|harita|is-\d+|dogrulama-\d+-\d+|anahtar-\d+)\.md$/.test(ad) && !listeNolari.has(ad.match(/^dogrulama-(\d+)-/)?.[1])).sort().map((ad) => metinOku(klasor, ad)),
     isler: isler.map((i) => i.metin).filter((m) => typeof m === 'string'),
     gitleaks,
     notlar,
@@ -725,6 +775,14 @@ function anahtarKodlari(klasor, bekleyen) {
   }
 }
 
+// Turun başından (durum.json `tarih`, `saat`) bu yana geçen dakika; okunamazsa null. `devam` edilen turda araları da sayar.
+function sureDakika({ tarih, saat } = {}, simdi = new Date()) {
+  const m = `${tarih} ${saat}`.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):?(\d{2})$/);
+  if (!m) return null;
+  const fark = Math.round((simdi - new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5])) / 60000);
+  return fark >= 0 ? fark : null;
+}
+
 function raporuYaz(yol, metin) {
   let st = null;
   try { st = lstatSync(yol); } catch { /* yok */ }
@@ -750,11 +808,13 @@ if (dogrudanMi(import.meta.url)) {
     const { metin, bulgu_sayisi, liste_bulgu_sayisi, liste_eksik, arac_kaydi, eksik, nedenler, kok_neden_bekliyor } = raporUret(tur);
     raporuYaz(join(t.klasor, 'rapor.md'), metin);
     const kayit = bulgularKaydi(tur, process.cwd());
-    raporuYaz(join(t.klasor, 'bulgular.json'), `${JSON.stringify({ tam: nedenler.length === 0, eksik_nedenleri: nedenler, kayitlar: kayit }, null, 2)}\n`); // gizleme bundan sonra
+    // Rapor yazıldı ama turun işi bitmedi: `baslat.mjs devam` bu turu bitmiş saymaz.
+    const bekleyen = [...eksik, ...(kok_neden_bekliyor ? ['kok_nedenler'] : []), ...(tur.anahtar_bekliyor.length ? ['anahtarlar'] : [])];
+    raporuYaz(join(t.klasor, 'bulgular.json'), `${JSON.stringify({ tam: nedenler.length === 0, eksik_nedenleri: nedenler, bekleyen, kayitlar: kayit }, null, 2)}\n`); // gizleme bundan sonra
     anahtarKodlari(t.klasor, tur.anahtar_bekliyor);
     const { gizlenen, gizlenemeyen } = klasoruGizle(t.klasor);
     const rapor = `${arg[0].replace(/\/$/, '')}/rapor.md`;
-    process.stdout.write(JSON.stringify({ rapor, bulgu_sayisi, liste_bulgu_sayisi, liste_eksik, arac_kaydi, tarama: nedenler.length ? 'eksik' : 'tam', eksik_nedenleri: nedenler, eksik, kok_neden_bekliyor, anahtar_bekliyor: tur.anahtar_bekliyor.map(({ metin: _, ...a }) => a), bulgular_kaydi: kayit.length, gizlenen_dosya: gizlenen, gizlenemeyen }) + '\n');
+    process.stdout.write(JSON.stringify({ rapor, bulgu_sayisi, liste_bulgu_sayisi, liste_eksik, arac_kaydi, tarama: nedenler.length ? 'eksik' : 'tam', eksik_nedenleri: nedenler, eksik, kok_neden_bekliyor, anahtar_bekliyor: tur.anahtar_bekliyor.map(({ metin: _, ...a }) => a), bulgular_kaydi: kayit.length, sure_dakika: sureDakika(tur.durum), gizlenen_dosya: gizlenen, gizlenemeyen }) + '\n');
     if (gizlenemeyen.length) process.exit(1);
   } catch (e) {
     process.stderr.write(`Hata: ${e.message}\n`);

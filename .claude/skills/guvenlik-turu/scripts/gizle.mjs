@@ -35,10 +35,61 @@ export const SIR_KALIPLARI = [
 
 const GIZLI = '[GİZLENDİ]';
 
-// Özel anahtar: listedeki kalıp yalnız BEGIN başlığını yakalar; gizlemede
-// eşleşen END satırına kadar tüm blok tek parça gizlenir. END yoksa metin sonuna
-// kadar gizlenir (güvenli yön).
-const OZEL_ANAHTAR_BLOGU = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+// Özel anahtar bloğu: BEGIN başlığından sonra yalnız anahtara benzeyen satırlar (ve varsa END) gizlenir. Kapanış satırı yok diye
+// metnin kalanı silinmez: başlığı alıntılayan tek bir aday, ardındaki bütün bulguları götürürdü. Satır sonu gerçek ya da JSON'daki
+// kaçışlı `\n` olabilir; kesim her zaman anahtar karakterinde biter, böylece JSON'un tırnağı ve kaçışı bozulmaz.
+// (fikir: claude-security yalnız sır değerinin kendisini siler, agents/scan-redactor.md; ölçütler bizim kararımız, kaynaksız)
+const ANAHTAR_BASI = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
+const ANAHTAR_SONU = /-----END [A-Z ]*PRIVATE KEY-----/;
+const SATIR_SONU = /\r?\n|(?:\\+r)?\\+n/g;
+// Satır başındaki ekler: boşluk, tırnak, alıntı ve fark işaretleri, `silinen:`, satır numarası.
+const SATIR_BASI = /^(?:[\s"'`>|+*-]|silinen:|\d+\s*[:|\t])*/;
+const PEM_ALANI = /^(?:Proc-Type|DEK-Info|Version|Comment):/;
+const ANAHTAR_SATIRI = /^(?:[A-Za-z0-9+/=]{16,}\s+)*[A-Za-z0-9+/=.…]+$/;
+const UZUN_PARCA = /[A-Za-z0-9+/=]{40,}/;
+const EN_COK_SATIR = 400; // 16384 bitlik anahtar 270 satırdan kısadır
+
+// Başlıktan hemen sonraki metinde anahtarın bittiği yer (kaç karakter gizlenecek).
+function anahtarBoyu(metin) {
+  let son = 0; // anahtara benzeyen son satırın sonu
+  let bas = 0;
+  let anahtar = 0;
+  let duz = 0;
+  SATIR_SONU.lastIndex = 0;
+  for (let n = 0; n < EN_COK_SATIR && bas <= metin.length; n++) {
+    const ayrac = SATIR_SONU.exec(metin);
+    const bitis = ayrac ? ayrac.index : metin.length;
+    const satir = metin.slice(bas, bitis);
+    if (/-----BEGIN /.test(satir)) break; // başka bir blok
+    const kapanis = satir.match(ANAHTAR_SONU);
+    // Kapanış bulundu: arası çoğunlukla anahtarsa (ya da boşsa) hepsi gizlenir.
+    if (kapanis) return anahtar >= duz ? bas + kapanis.index + kapanis[0].length : son;
+    const on = satir.match(SATIR_BASI)[0].length;
+    const ic = satir.slice(on).replace(/[^A-Za-z0-9+/=.…]+$/, '');
+    if (ic) {
+      if (PEM_ALANI.test(ic) || ANAHTAR_SATIRI.test(ic) || UZUN_PARCA.test(ic)) {
+        anahtar++;
+        if (!duz) son = bas + on + ic.length;
+      } else duz++;
+    }
+    if (!ayrac) break;
+    bas = bitis + ayrac[0].length;
+  }
+  return son;
+}
+
+function anahtarlariGizle(metin, say) {
+  let cikti = '';
+  let yer = 0;
+  for (const m of metin.matchAll(ANAHTAR_BASI)) {
+    if (m.index < yer) continue;
+    cikti += metin.slice(yer, m.index) + GIZLI;
+    yer = m.index + m[0].length;
+    yer += anahtarBoyu(metin.slice(yer, yer + 40000));
+    say();
+  }
+  return cikti + metin.slice(yer);
+}
 
 export function gizle(metin) {
   let sayi = 0;
@@ -47,7 +98,7 @@ export function gizle(metin) {
     cikti = cikti.replace(kalip, (...a) => { sayi++; return typeof yerine === 'function' ? yerine(...a) : yerine; });
   };
 
-  degistir(OZEL_ANAHTAR_BLOGU, GIZLI);
+  cikti = anahtarlariGizle(cikti, () => { sayi++; });
   for (const k of SIR_KALIPLARI) {
     const bayrak = k.flags.includes('g') ? k.flags : k.flags + 'g';
     degistir(new RegExp(k.source, bayrak), GIZLI);

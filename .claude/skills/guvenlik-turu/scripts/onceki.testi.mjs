@@ -61,7 +61,7 @@ const tur = (ust, ad, { kapsam = 'tam', rapor = true, kayitlar = [], bozuk = fal
   mkdirSync(join(ust, ad), { recursive: true });
   writeFileSync(join(ust, ad, 'durum.json'), JSON.stringify({ kapsam, rapor: rapor ? 'rapor.md' : null }));
   if (rapor) writeFileSync(join(ust, ad, 'rapor.md'), '# Rapor\n');
-  writeFileSync(join(ust, ad, 'bulgular.json'), bozuk ? '{bozuk' : JSON.stringify(kayitlar));
+  writeFileSync(join(ust, ad, 'bulgular.json'), bozuk ? '{bozuk' : JSON.stringify({ tam: true, kayitlar }));
 };
 
 test('oncekiRaporBul: aynı kapsamın en yeni bitmiş raporu; bitmemiş, başka kapsam, bozuk, bağ atlanır; yoksa null', (t) => {
@@ -115,4 +115,11 @@ test('oncekiRaporBul: eksik tur atlanır, taraması tam olan alınır (G3)', () 
   } finally {
     rmSync(ust, { recursive: true, force: true });
   }
+});
+
+test('(k) oncekiRaporBul: tam olup olmadığını yazmayan eski biçimli rapor alınmaz', (t) => {
+  const ust = geciciDizin(t);
+  tur(ust, '2026-12-16-0905-tam', { kayitlar: [{ no: 1 }] });
+  writeFileSync(join(ust, '2026-12-16-0905-tam', 'bulgular.json'), '[{"no":1}]');
+  assert.equal(oncekiRaporBul(ust, 'tam'), null);
 });

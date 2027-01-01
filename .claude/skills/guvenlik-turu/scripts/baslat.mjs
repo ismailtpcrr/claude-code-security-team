@@ -19,13 +19,14 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  readFileSync, readdirSync, writeFileSync, mkdirSync, lstatSync, realpathSync, readlinkSync, openSync, readSync, closeSync, constants,
+  existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, lstatSync, realpathSync, readlinkSync, openSync, readSync, closeSync, constants,
 } from 'node:fs';
 import { join, posix, sep } from 'node:path';
-import { profilDesenleri, kapsamDisiKalemleri, kayitliGizliler, suz, sistemMi, gizliMi, paketKlasorleri, adaGoreKlasor, adaGoreKlasorler } from './dosya-listesi.mjs';
+import { arkaPlanMi, belgeMi, profilDesenleri, kapsamDisiKalemleri, kayitliGizliler, suz, sistemMi, gizliMi, paketKlasorleri, adaGoreKlasor, adaGoreKlasorler } from './dosya-listesi.mjs';
 import { ONCEKI_LISTE, oncekiRaporBul, tasinacaklar, konumuGuncelle } from './onceki.mjs';
 import { farkBol, degisiklikMetni } from './degisiklik.mjs';
 import { duzeltmeMi, dosyalariAyir, gecmisSec } from './gecmis.mjs';
+import { adayGuveniOku, guvensiz } from './oy-say.mjs';
 import { dogrudanMi } from '../../../hooks/guvenlik-yalniz-git.mjs';
 
 const RAPORLAR = '.claude/guvenlik/raporlar';
@@ -230,6 +231,13 @@ function klasorDenetle(kok, klasor) {
   if (!bilgi.isDirectory()) dur(2, `klasör değil ya da sembolik bağ\n${KULLANIM}`);
   const gercek = realpathSync(join(kok, klasor));
   if (!gercek.startsWith(realpathSync(kok) + sep)) dur(2, `klasör depo dışında\n${KULLANIM}`);
+  // Mac ve Windows `SRC`yi de açar ama git yolu harfi harfine arar: 0 dosyalık tur çıkardı.
+  if (nfc(realpathSync.native(join(kok, klasor))) !== nfc(join(realpathSync.native(kok), klasor))) dur(2, `klasör adı depodakiyle aynı yazılmalı\n${KULLANIM}`);
+}
+
+// `--klasor`: klasör diskte olmalı; değişiklik onu tümüyle sildiyse eski hâlinde (ana dalda) olmalı. Yazım hatası boş bir "TAM" raporu vermesin.
+function dalKlasorunuDenetle(kok, klasor, ana) {
+  if (existsSync(join(kok, klasor)) || !gitDene(kok, ['--literal-pathspecs', 'ls-tree', '-r', '--name-only', ana, '--', `${klasor}/`])) klasorDenetle(kok, klasor);
 }
 
 const profilOku = (kok) => {
@@ -307,9 +315,9 @@ function degisiklikYaz(kok, ana, ham, sonuc, yeni, silinenKaynak, adlar) {
   const silinende = kume(silinenKaynak);
   const farklar = [
     ...degisenFarklar(kok, ana, ham.silinen.filter(silinende), 'D').map((x) => ({ ...x, tur: 'silindi' })),
-    ...[...adlar].map(([y, eski]) => ({ yol: nfc(y), eski: nfc(eski), fark: degisenFarklar(kok, ana, [eski, y], 'R', '-M')[0]?.fark ?? '' })),
+    ...[...adlar].map(([y, eski]) => ({ yol: nfc(y), eski: nfc(eski), fark: degisenFarklar(kok, ana, [eski, y], 'R', '-M')[0]?.fark ?? '', ...(arkada(y) ? { tur: 'arka plan' } : {}) })),
     ...degisenFarklar(kok, ana, ham.izlenen.filter((y) => kaynakta(y) && !adlar.has(y))),
-    ...degisenFarklar(kok, ana, ham.izlenen.filter(arkada)).map((x) => ({ ...x, tur: 'arka plan' })),
+    ...degisenFarklar(kok, ana, ham.izlenen.filter((y) => arkada(y) && !adlar.has(y))).map((x) => ({ ...x, tur: 'arka plan' })),
   ];
   return degisiklikMetni(farklar, yeni, ana);
 }
@@ -389,9 +397,12 @@ function incelenemeyenNotlari(altModul, seyrek, gizli) {
 const GRUP_DOSYASI = 25;
 const AZAMI_GRUP = 6;
 const KUCUK_KLASOR = 5;
-export function turBicimi({ kapsam, seviye, kaynak, arka_plan, silinen_kaynak }) {
-  const asil = kaynak.length + silinen_kaynak.length;
-  if (asil + arka_plan.length === 0) return null;
+// Büyüklüğe, yalnız klasör adı yüzünden arka planda duran dosyalar da girer: ürün çıkarlarsa tek inceleyiciye yığılmasınlar (fikir:
+// claude-security küçük kapsamı bütün dosyaları sayarak belirler, workflows/scan.js SMALL_SCOPE_FILES).
+export function turBicimi({ kapsam, seviye, kaynak, arka_plan, silinen_kaynak, ada_gore_klasorler = [] }) {
+  const silinenAsil = silinen_kaynak.filter((y) => !arkaPlanMi(y, kapsam) && !belgeMi(y)).length;
+  if (kaynak.length + arka_plan.length + silinen_kaynak.length === 0) return null;
+  const asil = kaynak.length + silinenAsil + (kapsam === 'dal' ? 0 : ada_gore_klasorler.reduce((t, x) => t + x.dosya_sayisi, 0));
   if (seviye === 'hafif' || asil === 0) return 'tek';
   if (kapsam === 'dal') return 'grup';
   return kapsam !== 'tam' && asil <= KUCUK_KLASOR ? 'tek' : 'harita';
@@ -415,6 +426,7 @@ function baslat(kok, { kapsam, seviye, anaDal, dalKlasoru = null }, simdi = new 
   const commit = commitAl(kok);
   if (!commit) dur(1, 'depoda commit yok; önce bir commit gerekir'); // (bizim kararımız, kaynaksız)
   const ana = kapsam === 'dal' ? anaDalBul(kok, anaDal) : null;
+  if (dalKlasoru) dalKlasorunuDenetle(kok, dalKlasoru, ana);
 
   const kapsamDisi = kapsamDisiKalemleri(profil, kapsam);
   const desenler = { gizli: profilDesenleri(profil, 'Gizli dosyalar'), kapsamDisi: kapsamDisi.desenler, kapsam };
@@ -428,14 +440,17 @@ function baslat(kok, { kapsam, seviye, anaDal, dalKlasoru = null }, simdi = new 
   const yeni = gecenler(ham.izlenmeyen, sonuc);
   // Silinenler de süzülür (gizli/kapsam dışı/kaynak olmayan silinenin adı yazılmaz); sayıları dusulen'e katılmaz.
   const silinenSonuc = suz(ham.silinen, desenler);
-  // Yeniden adlandırılan dosya silinmiş sayılmaz; eski ya da yeni yolu kaynak değilse (ör. gizli) eşleştirilmez, eski ad yazılmaz.
-  const kaynakSilinen = new Set(silinenSonuc.kaynak);
-  const yeniKaynak = new Set(sonuc.kaynak);
-  const adlar = new Map(kapsam === 'dal'
-    ? [...yenidenAdlandirilan(kok, ana)].filter(([y, eski]) => yeniKaynak.has(nfc(y)) && kaynakSilinen.has(nfc(eski))) : []);
+  // Yeniden adlandırılan dosya silinmiş sayılmaz; iki yolu da aynı türden (kaynak ya da arka plan) değilse eşleştirilmez, eski ad yazılmaz.
+  const ikisiDe = (alan) => {
+    const [yeniler, eskiler] = [new Set(sonuc[alan]), new Set(silinenSonuc[alan])];
+    return ([y, eski]) => yeniler.has(nfc(y)) && eskiler.has(nfc(eski));
+  };
+  const adlar = new Map(kapsam === 'dal' ? [...yenidenAdlandirilan(kok, ana)].filter((x) => ikisiDe('kaynak')(x) || ikisiDe('arka_plan')(x)) : []);
   const tasinmis = new Set([...adlar.values()].map(nfc));
   const silinen = gecenler(ham.silinen, silinenSonuc).filter((y) => !tasinmis.has(y));
-  const silinenKaynak = kapsam === 'dal' ? silinen.filter((y) => kaynakSilinen.has(y)) : [];
+  // Silinen test ve belge de verilir: kalkan bir güvenlik testi, kalkan denetimin izidir (fikir: claude-security değişen her dosyayı
+  // türüne bakmadan gruplara koyar, silineni farktan okutur, workflows/scan.js).
+  const silinenKaynak = kapsam === 'dal' ? silinen : [];
 
   const raporlar = join(kok, RAPORLAR);
   // Önceki rapor (Aşama 3; dal turunda yok, claude-security de yalnız kod tabanı taramasında yapar): aynı kapsamın son bitmiş
@@ -459,20 +474,20 @@ function baslat(kok, { kapsam, seviye, anaDal, dalKlasoru = null }, simdi = new 
   // İlk dosya: tur klasörü commit'e girmesin (CS gibi klasörün kendi .gitignore'u; silinirse yalnız o tur depoya girer).
   writeFileSync(join(raporlar, ad, '.gitignore'), '*\n', { flag: 'wx' });
   tasinan.forEach(({ kayit, satir }, i) => {
-    writeFileSync(join(raporlar, ad, `onceki-${i + 1}.md`), `${konumuGuncelle(kayit.metin, kayit.dosya, satir).trimEnd()}\n`, { flag: 'wx' });
+    writeFileSync(join(raporlar, ad, `onceki-${i + 1}.md`), `${guvensiz(konumuGuncelle(kayit.metin, kayit.dosya, satir)).trimEnd()}\n`, { flag: 'wx' });
   });
 
   // paket_klasorleri: npm audit yalnız kökte çalışır; kök dışındaki package.json klasörleri raporda "denetlenmedi" diye yazılır (M12).
   const dosyalar = {
     kaynak: sonuc.kaynak, arka_plan: sonuc.arka_plan, yeni, silinen,
     ada_gore_klasorler: adaGoreKlasorler(sonuc.arka_plan, kapsam), // ürün kodu mu, harita ajanı ya da inceleyici karar verir (`urun`)
-    silinen_kaynak: silinenKaynak, // yalnız `dal`: silinen kaynak dosyalar; içerikleri degisiklik.md'de, inceleyiciye verilir
+    silinen_kaynak: silinenKaynak, // yalnız `dal`: silinen kaynak, test ve belge dosyaları; içerikleri degisiklik.md'de, inceleyiciye verilir
     dusulen: sonuc.dusulen, paket_klasorleri: paketKlasorleri(sonuc.kaynak),
     // Profildeki Kapsam dışı maddeleri (desen + neden) rapora yazılsın: yanlış bir dışlama görünür olsun (Gizli dosyalar yazılmaz).
     kapsam_disi_maddeleri: kapsamDisi.maddeler,
     gecmis_duzeltmeler: gecmisDuzeltmeler(kok, ana, new Set([...sonuc.kaynak, ...sonuc.arka_plan])),
     // git'te kayıtlı gizli adlı dosyalar: `dal`da da bütün depo (sızıntı hangi dalda olursa olsun sızıntıdır), klasör turunda yalnız o klasör.
-    kayitli_gizli: kayitliGizliler(ayir(git(kok, ['--literal-pathspecs', 'ls-files', '-z', ...(kapsam === 'dal' || kapsam === 'tam' ? [] : ['--', kapsam])]))),
+    kayitli_gizli: kayitliGizliler(ayir(git(kok, ['--literal-pathspecs', 'ls-files', '-z', ...(kapsam === 'dal' || kapsam === 'tam' ? [] : ['--', kapsam])])), desenler.gizli),
   };
   const bicim = turBicimi({ kapsam, seviye, ...dosyalar });
   const parcalar = bicim === 'grup' ? degisiklikGruplari(dosyalar) : bicim === 'tek' ? [{ ad: 'tek', tanim: '-', durum: 'bekliyor' }] : [];
@@ -491,6 +506,7 @@ function baslat(kok, { kapsam, seviye, anaDal, dalKlasoru = null }, simdi = new 
     seviye,
     bicim,
     ana_dal: ana,
+    dal_klasoru: dalKlasoru, // `--klasor`: değişikliğin yalnız bu klasördeki kısmı
     commit,
     kaydedilmemis: git(kok, ['status', '--porcelain=v1', '-z', '--', '.', TUR_HARIC]) !== '',
     agac_ozeti: agac,
@@ -500,7 +516,7 @@ function baslat(kok, { kapsam, seviye, anaDal, dalKlasoru = null }, simdi = new 
     isler: [],
     onceki,
     adaylar: tasinan.map((x, i) => ({
-      no: i + 1, bulan: x.kayit.liste ? ONCEKI_LISTE : 'önceki rapor', dosya: `onceki-${i + 1}.md`, dogrulamalar: [], oy_sonucu: null, durum: 'bekliyor',
+      no: i + 1, bulan: x.kayit.liste ? ONCEKI_LISTE : 'önceki rapor', guven: adayGuveniOku(x.kayit.metin), dosya: `onceki-${i + 1}.md`, dogrulamalar: [], oy_sonucu: null, durum: 'bekliyor',
     })),
     liste: null,
     kok_nedenler: null,
@@ -564,8 +580,11 @@ function urun(kok, klasor, secilen) {
   const icinde = (y, k) => y === k || y.startsWith(`${k}/`);
   const izinli = Array.isArray(dosyalar.ada_gore_klasorler) ? dosyalar.ada_gore_klasorler : [];
   const arkada = new Set([...dosyalar.arka_plan, ...dosyalar.kaynak]);
-  const yabanci = secilen.find((s) => !arkada.has(s) && !izinli.some((x) => icinde(s, x.klasor)));
-  if (yabanci !== undefined) dur(2, `arka plan listesinde böyle bir dosya ya da klasör yok: ${yabanci}`);
+  // Bir ad yanlışsa ötekiler yine geçer; yanlış ad çıktıda söylenir.
+  const gecerli = (s) => arkada.has(s) || izinli.some((x) => icinde(s, x.klasor));
+  const gecersiz = secilen.filter((s) => !gecerli(s));
+  if (gecersiz.length === secilen.length) dur(2, `arka plan listesinde böyle bir dosya ya da klasör yok: ${gecersiz.join(', ')}`);
+  secilen = secilen.filter(gecerli);
   const tasinir = (y) => secilen.includes(y) || (adaGoreKlasor(y, durum.kapsam) !== null && secilen.some((s) => icinde(y, s)));
   const tasinan = dosyalar.arka_plan.filter(tasinir);
   if (tasinan.length) {
@@ -582,10 +601,20 @@ function urun(kok, klasor, secilen) {
     writeFileSync(dosyalarYolu, `${JSON.stringify(dosyalar, null, 2)}\n`);
     writeFileSync(durumYolu, `${JSON.stringify(durum, null, 2)}\n`);
   }
-  return { tasinan: tasinan.length, kaynak_sayi: dosyalar.kaynak.length };
+  return { tasinan: tasinan.length, kaynak_sayi: dosyalar.kaynak.length, ...(gecersiz.length ? { gecersiz } : {}) };
 }
 
-// devam: raporlar/ altında durum.json'u okunan, `rapor` alanı boş ve rapor.md'si olmayan en yeni tur klasörü (ad sırası = zaman sırası; sayılar
+// Rapor betiği çalışmış ve geriye iş kalmamış mı? rapor.md'nin varlığı yetmez: betik iş sürerken de çalışır (EKSİK, bakılmamış kök neden ya
+// da anahtar); tur o arada kesildiyse `devam` onu bulmalıdır.
+function raporuBitmis(klasor) {
+  try {
+    if (!lstatSync(join(klasor, 'rapor.md')).isFile()) return false;
+    const b = JSON.parse(readFileSync(join(klasor, 'bulgular.json'), 'utf8'));
+    return b?.tam === true && !(Array.isArray(b.bekleyen) && b.bekleyen.length);
+  } catch { return false; }
+}
+
+// devam: raporlar/ altında durum.json'u okunan, `rapor` alanı boş ve raporu bitmemiş (raporuBitmis) en yeni tur klasörü (ad sırası = zaman sırası; sayılar
 // sayı olarak: `-10` > `-2`), sonra denetle. Klasör olmayan, sembolik bağ ya da durum.json'u bozuk olan atlanır.
 // Neden betik: raporlar klasörü .gitignore'lu, Glob'un onu gösterip göstermediği doğrulanmadı. (bizim kararımız, kaynaksız)
 function devam(kok) {
@@ -598,7 +627,7 @@ function devam(kok) {
     let durum;
     try { durum = JSON.parse(readFileSync(join(ust, ad, 'durum.json'), 'utf8')); } catch { continue; }
     if (!durum || typeof durum !== 'object' || durum.rapor) continue;
-    try { lstatSync(join(ust, ad, 'rapor.md')); continue; } catch { /* rapor yok: bitmemiş */ } // alan güncellenmemiş olsa da bitmiş
+    if (raporuBitmis(join(ust, ad))) continue; // alan güncellenmemiş olsa da bitmiş
     const klasor = `${RAPORLAR}/${ad}`;
     return { klasor, ...denetle(kok, klasor) };
   }

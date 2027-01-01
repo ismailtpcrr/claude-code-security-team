@@ -162,3 +162,26 @@ test('koda düz yazılmış parola gizlenir (JSON içinde kaçışlı hâli de);
     'şifre: "en az sekiz karakter"', 'parola denetimi src/a.ts:12', 'SESSION_TOKEN=$TOKEN'])
     assert.equal(gizle(m).sayi, 0, m);
 });
+
+test('(S1) kapanış satırı olmayan anahtar başlığı arkasındaki metni silmez; anahtar satırları yine gizlenir', () => {
+  const B = '-----BEGIN RSA ' + 'PRIVATE KEY-----';
+  const gövde = 'MIIEpAIBAAKCAQEA'.padEnd(64, 'x');
+  assert.equal(gizle(`- **Alıntı**: \`${B}\`\n- **Etki**: anahtar sızar\n\n### İkinci aday\n- **Önem**: kritik\n`).metin,
+    `- **Alıntı**: \`${G}\`\n- **Etki**: anahtar sızar\n\n### İkinci aday\n- **Önem**: kritik\n`);
+  assert.equal(gizle(`önce\n${B}\n${gövde}\n${gövde}\nkisaSon==\n\nKalan cümle burada.\n`).metin, `önce\n${G}\n\nKalan cümle burada.\n`);
+  // Başlık ile çok sonraki bir kapanış satırı arasında düz metin varsa o metin de kalır.
+  assert.ok(gizle(`${B} görüldü\n- bir iki üç\n- dört beş altı\n- yedi sekiz\n-----END RSA PRIVATE KEY-----\n`).metin.includes('- dört beş altı'));
+  // Satır başı ekleri (silinen satır, satır numarası, tırnak) anahtarı açıkta bırakmaz.
+  for (const on of ['  silinen: ', '12: ', '"', '> ', '+']) assert.ok(!gizle(`${on}${B}\n${on}${gövde}\n${on}${gövde}\nbitti işte\n`).metin.includes('MIIE'), on);
+});
+
+test('(S1) JSON içindeki anahtar gizlenince JSON bozulmaz ve öteki kayıtlar kalır', () => {
+  const B = '-----BEGIN ' + 'PRIVATE KEY-----';
+  const gövde = 'MIIEvQIBADANBgkq'.padEnd(64, 'y');
+  for (const [ad, deger] of Object.entries({ başlık: `${B} depoda`, kesik: `${B}\n${gövde}\n${gövde}`, tam: `${B}\n${gövde}\n-----END PRIVATE KEY-----\n`, kaçışlı: `"${B}\\n${gövde}\\n" + x` })) {
+    const r = gizle(JSON.stringify({ kayitlar: [{ baslik: deger, no: 1 }, { baslik: 'ikinci', no: 2 }] }, null, 2));
+    const v = JSON.parse(r.metin);
+    assert.deepEqual(v.kayitlar[1], { baslik: 'ikinci', no: 2 }, ad);
+    assert.ok(r.sayi > 0 && !r.metin.includes('MIIE'), ad);
+  }
+});

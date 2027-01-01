@@ -207,3 +207,9 @@ test('turGirdileri: `dal`da değişen arka plan dosyası okunmalıdır ve grupta
     assert.deepEqual(hesap('tam'), { parcasiz: [], okunmayan: [], okuma_listesi_yok: [] });
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
+
+test('(S2) bolumler: bütünü kod çiti içine alınmış yanıtın bölümleri okunur; içteki çit yine korunur', () => {
+  const b = bolumler('```markdown\n# İş\n\n## Okunan dosyalar\n- a.ts\n\n## Gözlemler\n- x\n```\n');
+  assert.deepEqual([...b], [['Okunan dosyalar', '- a.ts'], ['Gözlemler', '- x']]);
+  assert.equal(bolumler('## A\n```\n## B\n```\nson').size, 1);
+});

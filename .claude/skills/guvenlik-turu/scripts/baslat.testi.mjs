@@ -90,15 +90,16 @@ test('tam: Türkçe ve boşluklu ad aynen; izlenmeyen .env listede ve çıktıda
   assert.deepEqual(d.silinen, []);
   assert.deepEqual(d.dusulen, { sistem: 1, gizli: 2, kapsam_disi: 1, kaynak_degil: 1 });
   assert.deepEqual(r.json, { klasor: r.json.klasor, kaynak_sayi: 3, arka_plan_sayi: 1, yeni_sayi: 1, silinen_sayi: 0, silinen_kaynak_sayi: 0, dusulen: d.dusulen, onceki_sayi: 0,
-    ana_dal: null, bicim: 'tek', parca_sayi: 1, kayitli_gizli_sayi: 0 });
+    ana_dal: null, bicim: 'tek', parca_sayi: 1, kayitli_gizli_sayi: 1 });
 
   const turDosyalari = readdirSync(join(kok, r.json.klasor)).sort();
   assert.deepEqual(turDosyalari, ['.gitignore', 'dosyalar.json', 'durum.json']);
   for (const metin of [r.stdout, r.stderr, ...turDosyalari.map((f) => readFileSync(join(kok, r.json.klasor, f), 'utf8'))]) {
     assert.ok(!metin.includes('.env'), 'gizli dosya adı çıktıda');
     assert.ok(!metin.includes('cok-gizli'), 'gizli içerik çıktıda');
-    assert.ok(!metin.includes('sirlar'), 'profil gizli yolu çıktıda');
+    if (!metin.includes('"kayitli_gizli"')) assert.ok(!metin.includes('sirlar'), 'profil gizli yolu çıktıda');
   }
+  assert.deepEqual(d.kayitli_gizli, ['sirlar/anahtar.ts']); // git'e kayıtlı gizli dosya: yalnız uyarı listesinde, açılmadan
   assert.equal(readFileSync(join(kok, r.json.klasor, '.gitignore'), 'utf8'), '*\n');
 });
 
@@ -109,7 +110,7 @@ test('tam: durum.json iskeleti', (t) => {
   const r = calistir(kok, 'tam', 'derin');
   assert.equal(r.kod, 0, r.stderr);
   const s = oku(kok, r.json.klasor, 'durum.json');
-  assert.deepEqual(Object.keys(s), ['tarih', 'saat', 'kapsam', 'seviye', 'bicim', 'ana_dal', 'commit', 'kaydedilmemis', 'agac_ozeti', 'harita', 'baglam_kisaltildi',
+  assert.deepEqual(Object.keys(s), ['tarih', 'saat', 'kapsam', 'seviye', 'bicim', 'ana_dal', 'dal_klasoru', 'commit', 'kaydedilmemis', 'agac_ozeti', 'harita', 'baglam_kisaltildi',
     'parcalar', 'isler', 'onceki', 'adaylar', 'liste', 'kok_nedenler', 'kapsam_notlari', 'rapor']);
   assert.match(s.tarih, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(s.saat, /^\d{2}:\d{2}$/);
@@ -120,7 +121,7 @@ test('tam: durum.json iskeleti', (t) => {
   assert.equal(s.commit, git(kok, 'rev-parse', 'HEAD').trim());
   assert.match(s.agac_ozeti, /^[0-9a-f]{64}$/);
   assert.deepEqual({ ...s, tarih: 0, saat: 0, commit: 0, agac_ozeti: 0 }, {
-    tarih: 0, saat: 0, kapsam: 'tam', seviye: 'derin', bicim: 'harita', ana_dal: null, commit: 0, kaydedilmemis: false, agac_ozeti: 0, harita: null, baglam_kisaltildi: false,
+    tarih: 0, saat: 0, kapsam: 'tam', seviye: 'derin', bicim: 'harita', ana_dal: null, dal_klasoru: null, commit: 0, kaydedilmemis: false, agac_ozeti: 0, harita: null, baglam_kisaltildi: false,
     parcalar: [], isler: [], onceki: null, adaylar: [], liste: null, kok_nedenler: null, kapsam_notlari: [], rapor: null,
   });
 });
@@ -431,6 +432,7 @@ test('devam: tur yoksa klasor null, çıkış 0; raporlar klasörü yoksa da', (
   turYaz(kok, '2026-12-16-0905-tam', { rapor: 'rapor.md' });
   turYaz(kok, '2026-12-16-0906-tam', { rapor: null }); // rapor.md yazılmış, alan güncellenmemiş: yine bitmiş sayılır
   writeFileSync(join(kok, RAPORLAR, '2026-12-16-0906-tam', 'rapor.md'), '# Rapor\n');
+  writeFileSync(join(kok, RAPORLAR, '2026-12-16-0906-tam', 'bulgular.json'), '{"tam":true,"kayitlar":[]}');
   const r = calistir(kok, 'devam');
   assert.equal(r.kod, 0, r.stderr);
   assert.deepEqual(r.json, { klasor: null, ayni: false, neden: 'bitmemiş tur yok' });
@@ -489,7 +491,7 @@ const KAYNAK = Array.from({ length: 20 }, (_, i) => `islem_${i + 1}();`).join('\
 // Biten bir turu taklit eder: rapor.md, bulgular.json ve durum.json `rapor`.
 function bitir(kok, klasor, kayitlar) {
   writeFileSync(join(kok, klasor, 'rapor.md'), '# Rapor\n');
-  writeFileSync(join(kok, klasor, 'bulgular.json'), JSON.stringify(kayitlar));
+  writeFileSync(join(kok, klasor, 'bulgular.json'), JSON.stringify({ tam: true, bekleyen: [], kayitlar }));
   const d = oku(kok, klasor, 'durum.json');
   d.rapor = 'rapor.md';
   writeFileSync(join(kok, klasor, 'durum.json'), JSON.stringify(d));
@@ -516,12 +518,12 @@ test('tam: önceki tam raporun kodu değişmeyen bulgusu yeni satırıyla taşı
   const s = oku(kok, r2.json.klasor, 'durum.json');
   assert.deepEqual(s.onceki, { rapor: r1.json.klasor.split('/').pop(), toplam: 3, alinan: 1 });
   // Listeden gelen bulgu taşınırken ana bulguya dönüşmez.
-  const kayitlar = oku(kok, r1.json.klasor, 'bulgular.json');
-  yaz(kok, `${r1.json.klasor}/bulgular.json`, JSON.stringify(kayitlar.map((k) => ({ ...k, liste: true }))));
+  const { kayitlar } = oku(kok, r1.json.klasor, 'bulgular.json');
+  yaz(kok, `${r1.json.klasor}/bulgular.json`, JSON.stringify({ tam: true, kayitlar: kayitlar.map((k) => ({ ...k, liste: true })) }));
   assert.equal(oku(kok, calistir(kok, 'tam', 'derin').json.klasor, 'durum.json').adaylar[0].bulan, 'önceki rapor (liste)');
-  assert.deepEqual(s.adaylar, [{ no: 1, bulan: 'önceki rapor', dosya: 'onceki-1.md', dogrulamalar: [], oy_sonucu: null, durum: 'bekliyor' }]);
+  assert.deepEqual(s.adaylar, [{ no: 1, bulan: 'önceki rapor', guven: 'yüksek', dosya: 'onceki-1.md', dogrulamalar: [], oy_sonucu: null, durum: 'bekliyor' }]);
   const m = readFileSync(join(kok, r2.json.klasor, 'onceki-1.md'), 'utf8');
-  assert.ok(m.startsWith('### B1'), m);
+  assert.ok(m.startsWith('### B1') && !m.includes('Güven'), m);
   assert.ok(m.includes('- **Konum (dosya:satır)**: src/a.ts:6'), m);
   assert.equal(calistir(kok, 'denetle', r2.json.klasor).json.ayni, true); // taşınan dosyalar ağaç özetini bozmaz
 });
@@ -767,4 +769,85 @@ test('klasör: profilin kapsam dışı dediği klasör açıkça seçilirse ince
   const d = (kapsam) => oku(kok, calistir(kok, kapsam, 'hafif').json.klasor, 'dosyalar.json');
   assert.deepEqual([d('ornekler').kaynak, d('ornekler').kapsam_disi_maddeleri], [['ornekler/acik.ts'], []]);
   assert.deepEqual([d('tam').kaynak, d('tam').kapsam_disi_maddeleri.length], [['src/a.ts'], 1]);
+});
+
+test('(S3) dal: yalnız silinen test/belge ve yalnız kilit dosyası da incelenir; silinen testin içeriği degisiklik.md\'de', (t) => {
+  const kok = depo(t);
+  yaz(kok, 'src/a.ts');
+  yaz(kok, 'src/yetki.test.ts', 'baskasinin_siparisi_acilmamali();\n');
+  yaz(kok, 'package-lock.json', '{}\n');
+  yaz(kok, 'logo.png');
+  commit(kok);
+  git(kok, 'checkout', '-q', '-b', 'is');
+  rmSync(join(kok, 'src/yetki.test.ts'));
+  commit(kok);
+  const r = calistir(kok, 'dal', 'derin');
+  assert.equal(r.json.bicim, 'tek', r.stderr);
+  assert.deepEqual(oku(kok, r.json.klasor, 'dosyalar.json').silinen_kaynak, ['src/yetki.test.ts']);
+  assert.match(readFileSync(join(kok, r.json.klasor, 'degisiklik.md'), 'utf8'), /## src\/yetki\.test\.ts\n[^]*silinen: baskasinin_siparisi_acilmamali/);
+  yaz(kok, 'package-lock.json', '{"a":1}\n');
+  commit(kok);
+  const k = calistir(kok, 'commit', 'derin');
+  assert.equal(k.json.bicim, 'tek', k.stderr);
+  assert.deepEqual(oku(kok, k.json.klasor, 'dosyalar.json').arka_plan, ['package-lock.json']);
+  assert.match(readFileSync(join(kok, k.json.klasor, 'degisiklik.md'), 'utf8'), /## package-lock\.json/);
+  yaz(kok, 'logo.png', 'y');
+  commit(kok);
+  assert.equal(calistir(kok, 'commit', 'derin').json.bicim, null, 'ikili dosya okunamaz');
+  assert.ok(!oku(kok, calistir(kok, 'tam', 'derin').json.klasor, 'dosyalar.json').arka_plan.includes('package-lock.json'), 'tam turda değişmez');
+});
+
+test('(S4) --klasor: olmayan klasör ve dosya çıkış 2; değişiklikte tümüyle silinen klasör geçer', (t) => {
+  const kok = depo(t);
+  for (const y of ['src/a.ts', 'eski/b.ts']) yaz(kok, y);
+  commit(kok);
+  git(kok, 'checkout', '-q', '-b', 'is');
+  yaz(kok, 'src/a.ts', 'y\n');
+  rmSync(join(kok, 'eski'), { recursive: true });
+  commit(kok);
+  for (const k of ['scr', 'SRC', 'src/a.ts']) assert.equal(calistir(kok, 'dal', 'derin', '--klasor', k).kod, 2, k);
+  assert.ok(!existsSync(join(kok, RAPORLAR)), 'reddedilen çağrı tur açmaz');
+  assert.equal(calistir(kok, 'dal', 'derin', '--klasor', 'eski').json.silinen_kaynak_sayi, 1);
+});
+
+test('(S6) devam: rapor.md yazılmış ama işi bitmemiş tur sürdürülür; bitmiş tur sürdürülmez', (t) => {
+  const kok = depo(t);
+  yaz(kok, 'a.ts');
+  commit(kok);
+  const { klasor } = calistir(kok, 'tam', 'hafif').json;
+  const hal = (b) => { yaz(kok, `${klasor}/rapor.md`, '# Rapor\n'); if (b) yaz(kok, `${klasor}/bulgular.json`, JSON.stringify(b)); return calistir(kok, 'devam').json.klasor; };
+  assert.equal(hal(null), klasor, 'bulgular.json yok');
+  assert.equal(hal({ tam: false, kayitlar: [] }), klasor, 'EKSİK');
+  assert.equal(hal({ tam: true, bekleyen: ['kök neden'], kayitlar: [] }), klasor, 'bekleyen iş var');
+  assert.equal(hal({ tam: true, bekleyen: [], kayitlar: [] }), null, 'bitmiş');
+});
+
+test('(S7) kayitli_gizli: profilde gizli yazılan kayıtlı dosya ve adında example geçen anahtar da uyarılır', (t) => {
+  const kok = depo(t);
+  for (const y of ['src/a.ts', 'sirlar/prod.txt', 'example.com.key', '.env.example', 'credentials.sample.json']) yaz(kok, y);
+  commit(kok);
+  const r = calistir(kok, 'tam', 'hafif');
+  assert.deepEqual(oku(kok, r.json.klasor, 'dosyalar.json').kayitli_gizli, ['example.com.key', 'sirlar/prod.txt'], r.stderr);
+});
+
+test('(S9) adı test olan klasördeki dosyalar büyüklük hesabına girer', (t) => {
+  const kok = depo(t);
+  yaz(kok, 'uyg/ana.ts');
+  for (let i = 0; i < 10; i++) yaz(kok, `uyg/test/ekran${i}.ts`);
+  yaz(kok, 'kucuk/a.ts');
+  for (let i = 0; i < 10; i++) yaz(kok, `kucuk/a${i}.test.ts`);
+  commit(kok);
+  assert.equal(calistir(kok, 'uyg', 'derin').json.bicim, 'harita');
+  assert.equal(calistir(kok, 'kucuk', 'derin').json.bicim, 'tek', 'dosya adı test olanlar sayılmaz');
+});
+
+test('(k) urun: geçersiz ad öteki klasörleri engellemez, adı çıktıda yazar; --klasor durum.json\'da kayıtlı', (t) => {
+  const kok = depo(t);
+  for (const y of ['src/a.ts', 'src/test/b.ts']) yaz(kok, y);
+  commit(kok);
+  const { klasor } = calistir(kok, 'tam', 'derin').json;
+  const r = calistir(kok, 'urun', klasor, 'src/test', 'yok/klasor');
+  assert.deepEqual([r.kod, r.json?.tasinan, r.json?.gecersiz], [0, 1, ['yok/klasor']], r.stderr);
+  yaz(kok, 'src/a.ts', 'y\n');
+  assert.equal(oku(kok, calistir(kok, 'dal', 'derin', '--klasor', 'src').json.klasor, 'durum.json').dal_klasoru, 'src');
 });

@@ -21,13 +21,19 @@ const tekil = (a) => [...new Set(a)];
 const CIT = /^\s{0,3}(```|~~~)/;
 const BASLIK = /^(#{1,6})[ \t]+(.*?)[ \t#]*$/;
 
+// Yanıtın bütünü kod çiti içine alınmışsa çit atılır: çıktı biçimi ajanlara çit içinde gösterilir, bazen çitiyle kopyalanır.
+export function zarfsiz(metin) {
+  const m = String(metin ?? '').match(/^\s*(`{3,}|~{3,})[a-zA-Z]*[ \t]*\r?\n([^]*?)\r?\n\1[ \t]*\s*$/);
+  return m && /^#{1,2}[ \t]/m.test(m[2]) ? m[2] : String(metin ?? '');
+}
+
 // Metni `duzey` başlıklarına böler: [{ baslik, govde }] (sırayla). Bölüm, aynı ya da daha üst düzey başlıkta biter.
 // İlk başlıktan önceki metin alınmaz. Gövdenin baştaki boş satırları ve sondaki boşluklar atılır.
 export function bloklar(metin, duzey = 2) {
   const sonuc = [];
   let acik = null;
   let citte = false;
-  for (const satir of nfc(metin ?? '').split(/\r?\n/)) {
+  for (const satir of nfc(zarfsiz(metin)).split(/\r?\n/)) {
     if (CIT.test(satir)) citte = !citte;
     const m = citte ? null : satir.match(BASLIK);
     if (m && m[1].length <= duzey) {

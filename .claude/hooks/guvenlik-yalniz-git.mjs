@@ -2,9 +2,10 @@
 // git diff/log/show/status/ls-files/grep komutuyla sınırlar. Resmî db-reader kalıbı: izinsizse
 // stderr + exit 2. Hata olursa da engeller (fail-closed). Komut çalıştırmaz, yalnız metni denetler.
 // Argümanında gizli dosya yolu (ör. HEAD:.env) geçen komutu da reddeder: Read yasağının git ile aşılmaması için.
-import { lstatSync, realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { derle, profilDesenleri } from './guvenlik-profil.mjs';
 
 const IZINLI_ALT_KOMUT = new Set(['diff', 'log', 'show', 'status', 'ls-files', 'grep']);
 
@@ -56,12 +57,28 @@ const ALT_KOMUT_YASAK = {
 // (test ikisini karşılaştırır; liste değişirse burası da değişir). Büyük/küçük harf ayrılmaz. (bizim kararımız, kaynaksız)
 export const GIZLI_AD = /^(\.env(\..*)?|.*\.env|.*\.(pem|key|p12|pfx|p8|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)|.*credentials.*\.json|service-account.*\.json)$/i;
 
-// Argümandaki yol: seçenekte `=` sonrası, `<sürüm>:<yol>` biçiminde `:` sonrası; son yol parçası desene bakılır.
-function gizliYolMu(arg) {
+// Profilin `Gizli dosyalar` desenleri: adı sıradan olan gizli dosyayı (`sirlar/prod.txt`) yalnız profil bilir. Profil yoksa liste boştur;
+// var ama okunamıyorsa hata fırlar ve komut engellenir. (bizim kararımız, kaynaksız)
+function profilGizlileri(projeKok) {
+  let metin;
+  try { metin = readFileSync(join(projeKok, '.claude/guvenlik/profil.md'), 'utf8'); } catch (e) {
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return [];
+    throw e;
+  }
+  return profilDesenleri(metin, 'Gizli dosyalar').map(derle);
+}
+
+// Argümandaki yol: seçenekte `=` sonrası, `<sürüm>:<yol>` biçiminde `:` sonrası; son yol parçası desene, yolun tümü profilin desenlerine
+// bakılır. `:`li yol köke, ötekiler çalışılan klasöre göredir; ikisi de denenir.
+function gizliYolMu(arg, { profil = [], kok, projeKok } = {}) {
   const deger = arg.startsWith('-') ? (arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : '') : arg;
   const yol = deger.includes(':') ? deger.slice(deger.indexOf(':') + 1) : deger;
   // `[` ve `]` atılır: `.e[n]v` git'in kendi jokeriyle `.env`e uyar.
-  return GIZLI_AD.test(yol.replace(/[[\]]/g, '').split('/').pop());
+  const duz = yol.replace(/[[\]]/g, '').normalize('NFC');
+  if (GIZLI_AD.test(duz.split('/').pop())) return true;
+  if (!profil.length || !duz) return false;
+  const goreli = (taban) => relative(projeKok, resolve(taban, duz)).split(sep).join('/').normalize('NFC');
+  return [goreli(projeKok), goreli(kok)].some((y) => y && profil.some((d) => d.test(y) || d.test(`${y}/`)));
 }
 
 // Dosya İÇERİĞİ basan komut mu? (Yalnız ad ya da sayı basanlar değil.)
@@ -140,7 +157,10 @@ export function izinliMi(komut, ekAltKomut = [], kok = process.cwd(), projeKok =
   if (!t || t[0] !== 'git' || !(IZINLI_ALT_KOMUT.has(t[1]) || ekAltKomut.includes(t[1]))) return false;
   const arglar = t.slice(2);
   if (t[1] === 'symbolic-ref' && !symbolicRefOkuma(arglar)) return false;
-  if (yolArglari(t[1], arglar).some(gizliYolMu)) return false;
+  // Gerçek yollar: proje sembolik bağlı bir yoldan açıldıysa göreli yol yanlış çıkardı.
+  const cozulen = (y) => { try { return realpathSync(y); } catch { return y; } };
+  const gizli = { profil: profilGizlileri(projeKok), kok: cozulen(kok), projeKok: cozulen(projeKok) };
+  if (yolArglari(t[1], arglar).some((a) => gizliYolMu(a, gizli))) return false;
   if (['diff', 'show', 'log', 'grep'].includes(t[1]) && !dosyaSinirliMi(t[1], arglar, kok)) return false;
   const ozel = ALT_KOMUT_YASAK[t[1]];
   return !arglar.some((s) => YASAK_SECENEK.some((k) => k.test(s))
